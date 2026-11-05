@@ -481,7 +481,7 @@ const html = htm.bind(createElement);
 const SUPABASE_URL = 'https://emyjzjadmxgbtmxnzazu.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVteWp6amFkbXhnYnRteG56YXp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxNTc4MzAsImV4cCI6MjA5NzczMzgzMH0.czJkQRNmGeWCt2fGiIxxssG0b9a7HEx2sDVLycaHVkI';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { db:{ schema:'atelie' } });
-window.APP_VERSION = '1.42.0'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
+window.APP_VERSION = '1.43.0'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
 
 /* ---------- PWA: instalável no desktop + auto-atualização ao abrir (§14.2) ----------
    Manifest gerado em runtime (Blob) para não criar 3º arquivo e manter white-label:
@@ -3071,14 +3071,19 @@ function BillingGate({user}){
   const load=useCallback(async()=>{
     try{
       const pub=(typeof db.schema==='function')?db.schema('public'):db;
-      const [perf,ass,cfg]=await Promise.all([
-        pub.from('fin_perfis').select('is_admin').maybeSingle(),
-        pub.from('fin_assinaturas').select('status,current_period_end').maybeSingle(),
+      /* v1.43: acesso liberado pelo ATELIÊ (tenant), não pelo usuário individual. A função
+         `atelie_billing_status` (SECURITY DEFINER) responde só {active,status,is_admin} p/ quem
+         está logado: membro ativo de um ateliê com assinatura ativa (dona OU funcionária) entra.
+         FALHA ABERTA: se a checagem não responder (erro/sem dado), NÃO bloqueia — cliente pagante
+         nunca trava por problema técnico. Sem depender mais de `current_period_end`. */
+      const [ent,cfg]=await Promise.all([
+        pub.rpc('atelie_billing_status'),
         pub.from('config').select('valor').eq('chave','atelie_billing').maybeSingle(),
       ]);
-      const admin=!!(perf.data&&perf.data.is_admin);
-      const status=(ass.data&&ass.data.status)||'none';
-      const active=status==='active'||status==='trialing';
+      const e=(ent&&!ent.error&&ent.data)?ent.data:null;
+      const admin=e?!!e.is_admin:false;
+      const status=e?(e.status||'none'):'erro';  // sem resposta => sentinela 'erro' (não bloqueia; só é comparado a 'past_due')
+      const active=e?!!e.active:true;            // falha aberta: sem resposta => liberado
       const pastDue=status==='past_due';
       const billing=(cfg.data&&cfg.data.valor)||{};
       const GRACE=Number(billing.grace_days!=null?billing.grace_days:45);
