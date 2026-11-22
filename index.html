@@ -25,6 +25,7 @@
     --bg:#f4efe8; --card:#fbf8f3; --ink:#2e2b31; --fg:#2e2b31; --muted:#6d636b;
     --plum:#5e3a56; --plum-2:#4c2e46; --violet:#8e2cb0; --charcoal:#2e2b31;
     --gold:#c8a96a; --border:#e7ddd0; --danger:#b3452f; --ok:#3f7d52; --warn:#b98325;
+    --teal:#2f8f8f; --teal-ink:#1f6a6a; --wa:#157a43; /* v1.45: prova (agenda) e botão WhatsApp com contraste AA */
     --radius:1rem; --shadow:0 8px 32px rgba(70,40,80,.10);
   }
   *{box-sizing:border-box}
@@ -470,10 +471,35 @@
   .ag-card .o{font-size:.7rem;color:var(--muted);margin-top:2px}
   .ag-card.feito{border-left-color:var(--ok);opacity:.72}
   .ag-card.feito .t{text-decoration:line-through;color:var(--muted)}
-  .ag-card .acts{display:flex;gap:4px;margin-top:6px}
+  .ag-card .acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
   .ag-card .acts button{border:1px solid var(--border);background:transparent;border-radius:7px;cursor:pointer;
     font-size:.68rem;padding:2px 7px;color:var(--muted);font-family:inherit}
   .ag-card .acts button:hover{color:var(--plum);border-color:var(--plum)}
+  /* v1.45 — cartões de ORDEM na agenda (lidos da OS; arrastar muda o prazo da própria OS) */
+  .ag-card .tg{display:inline-block;font-size:.68rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;
+    border-radius:6px;padding:1px 6px;margin-bottom:3px;background:rgba(142,44,176,.12);color:var(--violet)}
+  .ag-card.os button.t{display:block;width:100%;text-align:left;background:none;border:0;padding:0;margin:0;
+    font:inherit;font-size:.82rem;font-weight:600;color:inherit;cursor:pointer;line-height:1.3;word-break:break-word}
+  .ag-card.os button.t:hover{color:var(--plum);text-decoration:underline}
+  .ag-card.os button.t:focus-visible{outline:2px solid var(--violet);outline-offset:2px;border-radius:4px}
+  .ag-card.os-entrega{border-left-color:var(--violet)}
+  .ag-card.os-prova{border-left-color:var(--teal)} .ag-card.os-prova .tg{background:rgba(47,143,143,.14);color:var(--teal-ink)}
+  .ag-card.os-pronta{border-left-color:var(--ok)} .ag-card.os-pronta .tg{background:rgba(63,125,82,.14);color:var(--ok)}
+  .ag-card.os-atrasada{border-left-color:var(--danger);background:rgba(179,69,47,.05)} .ag-card.os-atrasada .tg{background:rgba(179,69,47,.12);color:var(--danger)}
+  .ag-card.os-entregue{border-left-color:#9fb8a7;cursor:default} .ag-card.os-entregue .tg{background:rgba(63,125,82,.1);color:#2f6b43}
+  .ag-card.os-entregue .t{text-decoration:line-through;color:var(--muted)}
+  .ag-card.os.fixo{cursor:default}
+  .ag-card .acts a{display:inline-flex;align-items:center;gap:4px;border-radius:7px;font-size:.72rem;padding:2px 8px;
+    background:var(--wa);color:#fff;text-decoration:none;font-weight:700}
+  .ag-undo{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:60;display:flex;align-items:center;gap:12px;
+    background:var(--fg,#2e2b31);color:#fff;border-radius:12px;padding:10px 12px 10px 14px;font-size:.84rem;
+    box-shadow:0 12px 30px rgba(0,0,0,.28);max-width:calc(100vw - 32px)}
+  .ag-undo button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:8px;min-height:44px;min-width:44px;
+    padding:0 14px;font-family:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+  .hoje-atelie .it{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-top:1px dashed var(--border);
+    background:transparent;padding:9px 2px;min-height:44px;font:inherit;color:inherit;cursor:pointer}
+  .hoje-atelie .it:first-of-type{border-top:0}
+  .hoje-atelie .it .tg{font-size:.6rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;border-radius:6px;padding:2px 7px;flex:0 0 auto}
   .ag-foco{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:rgba(142,44,176,.07);
     border:1px solid rgba(142,44,176,.18);border-radius:10px;padding:9px 12px;font-size:.85rem;margin-bottom:12px}
   /* Só em tela estreita a semana rola na horizontal — no desktop ela cabe inteira. */
@@ -493,6 +519,9 @@
     .ag-card .t{font-size:.9rem}
     .ag-card .acts{flex-wrap:wrap;gap:6px;margin-top:8px}
     .ag-card .acts button{min-height:44px;min-width:44px;padding:6px 12px;font-size:.78rem}
+    .ag-card .acts a{min-height:44px;padding:6px 12px;font-size:.78rem}
+    .ag-card.os button.t{min-height:40px;font-size:.9rem}
+    .ag-undo{bottom:92px}
   }
   @media (prefers-reduced-motion:reduce){ .ag-per{transition:none} }
 </style>
@@ -512,7 +541,7 @@ const html = htm.bind(createElement);
 const SUPABASE_URL = 'https://emyjzjadmxgbtmxnzazu.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVteWp6amFkbXhnYnRteG56YXp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxNTc4MzAsImV4cCI6MjA5NzczMzgzMH0.czJkQRNmGeWCt2fGiIxxssG0b9a7HEx2sDVLycaHVkI';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { db:{ schema:'atelie' } });
-window.APP_VERSION = '1.44.0'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
+window.APP_VERSION = '1.45.0'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
 
 /* ---------- PWA: instalável no desktop + auto-atualização ao abrir (§14.2) ----------
    Manifest gerado em runtime (Blob) para não criar 3º arquivo e manter white-label:
@@ -1335,21 +1364,24 @@ function useColegas(){
 }
 function AlertsBell(){
   const [open,setOpen]=useState(false);
-  const [al,setAl]=useState({late:[],low:[]});
+  const [al,setAl]=useState({late:[],low:[],hoje:[]});
   const upd=useUpdate(); // mesmo estado único do VersionGate: aviso de atualização entra aqui também
   const {role,isAdmin}=useApp();
   /* v1.44: cada aviso só aparece para quem tem acesso à tela de destino (quadro de acesso por papel). */
   const veOrdens=rotaPermitida('ordens',role,isAdmin), veEstoque=rotaPermitida('estoque',role,isAdmin);
   useEffect(()=>{ (async()=>{
     const [rOs,rPr]=await Promise.all([
-      veOrdens ? db.from('ordens').select('id,numero,descricao,status,prazo,data_entrada,dias_previstos') : Promise.resolve({data:[]}),
+      veOrdens ? db.from('ordens').select('id,numero,descricao,status,prazo,prazo_turno,data_entrada,dias_previstos,data_prova,prova_turno,entregue_em') : Promise.resolve({data:[]}),
       veEstoque ? db.from('estoque_produtos').select('id,nome,quantidade,quantidade_minima,unidade') : Promise.resolve({data:[]}),
     ]);
     const os=qd(rOs,'os alertas de prazo')||[], pr=qd(rPr,'os alertas de estoque')||[];
-    setAl({ late:os.filter(isLate), low:pr.filter(p=>Number(p.quantidade)<=Number(p.quantidade_minima)) });
+    /* v1.45: entregas e provas de HOJE (as atrasadas já vêm em "late"). Mesma regra dos cartões da Agenda. */
+    const hj=agYmd(new Date());
+    const hoje=cartoesDasOrdens(os,{},hj,hj,hj).filter(c=>c.tipo==='entrega'||c.tipo==='prova'||c.tipo==='pronta');
+    setAl({ late:os.filter(isLate), low:pr.filter(p=>Number(p.quantidade)<=Number(p.quantidade_minima)), hoje });
   })(); },[]);
   const temUpdate=!!upd.nova, escalar=temUpdate&&updateEscalando();
-  const n=al.late.length+al.low.length+(temUpdate?1:0); // o aviso de atualização conta no badge
+  const n=al.late.length+al.low.length+al.hoje.length+(temUpdate?1:0); // o aviso de atualização conta no badge
   return html`<div style=${{position:'relative'}}>
     <button class="btn ghost sm" style=${{position:'relative'}} title="Avisos" onClick=${()=>setOpen(o=>!o)}><${Ic} d=${I.bell}/>${n>0&&html`<span class="bell-badge">${n}</span>`}</button>
     ${open&&html`<div class="pop">
@@ -1360,6 +1392,8 @@ function AlertsBell(){
         <span style=${{marginLeft:'auto',alignSelf:'center',flex:'0 0 auto',background:'linear-gradient(135deg,var(--plum,#5e3a56),var(--violet,#8e2cb0))',color:'#fff',fontWeight:700,fontSize:'.72rem',borderRadius:'8px',padding:'6px 10px',whiteSpace:'nowrap',opacity:upd.trabalhando?.7:1}}>${upd.trabalhando?'…':(escalar?'Forçar':'Atualizar agora')}</span></button>`}
       ${al.late.map(o=>html`<button class="pop-it" key=${'l'+o.id} onClick=${()=>{setOpen(false);go('/ordens/'+o.id);}}>
         <span class="pi-ic warn"><${Ic} d=${I.alert}/></span><span><b>OS #${o.numero}</b> atrasada<br/><span class="muted">${o.descricao||'serviço'} · venc. ${fmtDate(dueDate(o))}</span></span></button>`)}
+      ${al.hoje.map(c=>html`<button class="pop-it" key=${'h'+c.id} onClick=${()=>{setOpen(false);go('/ordens/'+c.os.id);}}>
+        <span class="pi-ic low"><${Ic} d=${I.spark}/></span><span><b>OS #${c.numero}</b> ${c.tipo==='prova'?'prova hoje':(c.tipo==='pronta'?'pronta · retirada hoje':'entrega hoje')}<br/><span class="muted">${c.servico} · ${agNomePer(c.periodo)}</span></span></button>`)}
       ${al.low.map(p=>html`<button class="pop-it" key=${'e'+p.id} onClick=${()=>{setOpen(false);go('/estoque');}}>
         <span class="pi-ic low"><${Ic} d=${I.box}/></span><span><b>${p.nome}</b> em baixa<br/><span class="muted">${p.quantidade} ${p.unidade} (mín. ${p.quantidade_minima})</span></span></button>`)}
     </div>`}
@@ -1672,7 +1706,7 @@ function Dashboard(){
   useEffect(()=>{ (async()=>{
     const [cli,ord,rec] = await Promise.all([
       db.from('clientes').select('id,nome,nascimento,whatsapp'),
-      db.from('ordens').select('id,status,valor,valor_pago,prazo,data_entrada,dias_previstos,entregue_em,descricao,cliente_id,numero,data_prova'),
+      db.from('ordens').select('id,status,valor,valor_pago,prazo,prazo_turno,data_entrada,dias_previstos,entregue_em,descricao,cliente_id,numero,data_prova,prova_turno'),
       db.from('financeiro_lancamentos').select('valor,tipo,pago,pago_em'),
     ]);
     const clientesRows=qd(cli,'as clientes')||[];
@@ -1701,7 +1735,11 @@ function Dashboard(){
       if(o.prazo && o.prazo>=hoje && o.prazo<=limite) agenda.push({id:o.id,numero:o.numero,data:o.prazo,tipo:'Entrega',cliente:cnome[o.cliente_id]||'—',descricao:o.descricao});
     });
     agenda.sort((a,b)=> a.data<b.data?-1 : a.data>b.data?1 : 0);
-    setK({clientes:clientesRows.length, abertas:abertas.length, atrasadas:atrasadas.length, recMes, aExecutar, doneM:doneM.length, tempoMedio, topServ, aniversariantes, chart, agenda,
+    /* v1.45 — "Hoje no ateliê": as mesmas regras dos cartões da Agenda, só o dia de hoje. */
+    const hojeL=agYmd(new Date()), cMap=Object.fromEntries(clientesRows.map(c=>[c.id,c]));
+    const hojeAt=cartoesDasOrdens(os,cMap,hojeL,hojeL,hojeL).filter(c=>c.tipo!=='entregue')
+      .sort((a,b)=>(OS_ORDEM_TIPO[a.tipo]??5)-(OS_ORDEM_TIPO[b.tipo]??5) || AG_PERIODOS.findIndex(p=>p[0]===a.periodo)-AG_PERIODOS.findIndex(p=>p[0]===b.periodo));
+    setK({hojeAt, clientes:clientesRows.length, abertas:abertas.length, atrasadas:atrasadas.length, recMes, aExecutar, doneM:doneM.length, tempoMedio, topServ, aniversariantes, chart, agenda,
       recent:[...os].sort((a,b)=>(b.numero||0)-(a.numero||0)).slice(0,6)});
   })(); },[]);
   if(!k) return html`<div class="hint">Carregando indicadores…</div>`;
@@ -1709,6 +1747,19 @@ function Dashboard(){
     <${SaudacaoDiaria}/>
     <h1 class="hi serif">Olá, ${(profile?.nome||'').split(' ')[0]}</h1>
     <div class="hint">Panorama do ${tenant?.nome||'ateliê'} — atualizado em tempo real.</div>
+    <div class="glass panel hoje-atelie" style=${{marginBottom:'14px'}}>
+      <div style=${{display:'flex',alignItems:'center',gap:'8px',marginBottom:'4px'}}>
+        <h3 style=${{margin:0}}>Hoje no ateliê</h3>
+        ${rotaPermitida('agenda',role,isAdmin)&&html`<button class="link" style=${{marginLeft:'auto',minHeight:'40px'}} onClick=${()=>go('/agenda')}>Ver a semana na Agenda</button>`}
+      </div>
+      ${k.hojeAt.length===0? html`<div class="muted" style=${{fontSize:'.86rem',padding:'6px 0'}}>Dia livre de entregas e provas — bom dia de produção.</div>`
+        : k.hojeAt.map(c=>{ const cor={atrasada:['rgba(179,69,47,.12)','var(--danger)'],pronta:['rgba(63,125,82,.14)','var(--ok)'],prova:['rgba(47,143,143,.14)','var(--teal-ink)']}[c.tipo]||['rgba(142,44,176,.12)','var(--violet)'];
+          const rot={atrasada:'Atrasada',pronta:'Pronta · avisar',prova:'Prova',entrega:'Entrega'}[c.tipo];
+          return html`<button class="it" key=${c.id} onClick=${()=>go('/ordens/'+c.os.id)}>
+            <span class="tg" style=${{background:cor[0],color:cor[1]}}>${rot}</span>
+            <span style=${{flex:1,minWidth:0}}><b>OS #${c.numero}</b> · ${c.cliente||'Cliente a definir'}<span class="muted" style=${{display:'block',fontSize:'.76rem'}}>${c.servico} · ${agNomePer(c.periodo)}${c.tipo==='atrasada'?' · prazo era '+fmtDate(dueDate(c.os)):''}</span></span>
+            <span style=${{color:'var(--plum)',fontWeight:700}}>›</span></button>`; })}
+    </div>
     <div class="grid stagger">
       <button class="kpi" onClick=${()=>go('/ordens?f=ativas')}><div class="n"><${Num} value=${k.abertas}/></div><div class="l">Ordens em aberto</div></button>
       <button class="kpi warn" onClick=${()=>go('/ordens?f=atrasadas')}><div class="n"><${Num} value=${k.atrasadas}/></div><div class="l">Atrasadas</div></button>
@@ -1935,6 +1986,7 @@ function OrdemForm({row,onClose,onSaved,tenantId,clientes,servicos,usuarios=[]})
     const pago=Math.min(net, Math.max(moedaParse(f.valor_pago),0)); /* cap: valor_pago nunca excede o total (igual à trava de registrarPag) */
     const payload={ tenant_id:tenantId, cliente_id:f.cliente_id||null, descricao:resumo, valor:net, desconto:desc, valor_pago:pago,
       status:f.status, data_entrada:f.data_entrada||todayISO(), prazo:prazoCalc, dias_previstos:dias, data_prova:f.data_prova||null,
+      prazo_turno:(prazoCalc&&f.prazo_turno)||null, prova_turno:(f.data_prova&&f.prova_turno)||null,
       responsavel_id:f.responsavel_id||null, observacoes:f.observacoes||null };
     let ordemId=row?.id, res;
     if(row?.id){ if(f.status==='entregue'&&row.status!=='entregue') payload.entregue_em=new Date().toISOString();
@@ -2008,8 +2060,22 @@ function OrdemForm({row,onClose,onSaved,tenantId,clientes,servicos,usuarios=[]})
       <div><label>Prazo</label><input type="date" value=${f.prazo||''} onInput=${e=>set('prazo',e.target.value)}/></div>
       <div><label>Prazo em dias</label><input type="number" min="1" value=${f.dias_previstos||''} onInput=${e=>set('dias_previstos',e.target.value)} placeholder="Ex.: 7"/></div>
     </div>
-    <label>Data da prova (opcional)</label>
-    <input type="date" value=${f.data_prova||''} onInput=${e=>set('data_prova',e.target.value)}/>
+    <div class="f2" style=${{marginTop:'8px'}}>
+      <div><label>Turno da entrega</label>
+        <select value=${f.prazo_turno||''} onInput=${e=>set('prazo_turno',e.target.value)}>
+          <option value="">Padrão — aparece na Manhã</option>
+          ${AG_PERIODOS.map(([p,l])=>html`<option key=${p} value=${p}>${l}</option>`)}</select></div>
+      <div><label>Data da prova (opcional)</label>
+        <input type="date" value=${f.data_prova||''} onInput=${e=>set('data_prova',e.target.value)}/></div>
+    </div>
+    ${f.data_prova&&html`<div class="f2" style=${{marginTop:'8px'}}>
+      <div><label>Turno da prova</label>
+        <select value=${f.prova_turno||''} onInput=${e=>set('prova_turno',e.target.value)}>
+          <option value="">Padrão — aparece na Manhã</option>
+          ${AG_PERIODOS.map(([p,l])=>html`<option key=${p} value=${p}>${l}</option>`)}</select></div>
+      <div></div>
+    </div>`}
+    ${(f.prazo||f.dias_previstos)&&html`<div class="hint" style=${{margin:'6px 0 0'}}>📅 Aparece na Agenda no dia da entrega${f.data_prova?' e no da prova':''}.</div>`}
     <label>Status</label>
     <select value=${f.status} onInput=${e=>set('status',e.target.value)}>${STATUS_ORDER.map(s=>html`<option key=${s} value=${s}>${STATUS[s].l}</option>`)}</select>
     <label>Observações</label><textarea value=${f.observacoes||''} onInput=${e=>set('observacoes',e.target.value)}/>
@@ -2072,11 +2138,13 @@ function OrdemDetail({id}){
   const pode=podeEditar(role,'ordens'), comValor=verValores(role), podeStatus=pode||role==='costureira';
   const statusOpc=role==='costureira'?STATUS_ORDER.filter(s=>s!=='entregue'&&s!=='cancelado'):STATUS_ORDER;
   const colegas=useColegas(); const usuarios=useMemo(()=>(colegas||[]).filter(u=>!u.suporte),[colegas]);
+  const [histPrazo,setHistPrazo]=useState([]);
   const [o,setO]=useState(null),[cli,setCli]=useState(null),[hist,setHist]=useState([]),[itens,setItens]=useState([]),[clientes]=useRows('clientes',{order:'nome',asc:true}),[servicos]=useRows('servicos',{order:'nome',asc:true}),[edit,setEdit]=useState(false),[del,setDel]=useState(false),[pagInput,setPagInput]=useState(''),[fotos,setFotos]=useState([]),[upBusy,setUpBusy]=useState(false),[more,setMore]=useState(false),[entrega,setEntrega]=useState(false),[parcial,setParcial]=useState(false);
   const load=useCallback(async()=>{
     const data=qd(await db.from('ordens').select('*').eq('id',id).maybeSingle(), 'a ordem de serviço'); setO(data);
     if(data?.cliente_id){ setCli(qd(await db.from('clientes').select('*').eq('id',data.cliente_id).maybeSingle(), 'a cliente')); } else setCli(null);
     setHist(qd(await db.from('ordem_status_history').select('*').eq('ordem_id',id).order('criado_em',{ascending:false}), 'o histórico de status') || []);
+    setHistPrazo(qd(await db.from('ordem_prazo_history').select('*').eq('ordem_id',id).order('criado_em',{ascending:false}).limit(50), 'o histórico de prazo') || []);
     setItens(qd(await db.from('ordem_itens').select('*').eq('ordem_id',id).order('posicao',{ascending:true}), 'os serviços desta OS') || []);
     const fs=qd(await db.from('ordem_fotos').select('*').eq('ordem_id',id).order('created_at',{ascending:false}), 'as fotos da peça');
     if(fs&&fs.length){ const signed=qd(await db.storage.from('os-fotos').createSignedUrls(fs.map(x=>x.path),3600), 'as imagens');
@@ -2195,8 +2263,8 @@ function OrdemDetail({id}){
           <div><div class="muted" style=${{fontSize:'.74rem'}}>Cliente</div><div class="b">${cli?(rotaPermitida('clientes',role)?html`<button class="link" onClick=${()=>go('/clientes/'+cli.id)}>${cli.nome}</button>`:cli.nome):'—'}</div></div>
           <div><div class="muted" style=${{fontSize:'.74rem'}}>Valor</div><div class="b">${BRL(o.valor)}</div></div>
           <div><div class="muted" style=${{fontSize:'.74rem'}}>Entrada</div><div class="b">${fmtDate(o.data_entrada)}</div></div>
-          <div><div class="muted" style=${{fontSize:'.74rem'}}>Prazo</div><div class="b">${fmtDate(o.prazo)}</div></div>
-          <div><div class="muted" style=${{fontSize:'.74rem'}}>Prova</div><div class="b" style=${o.data_prova&&o.data_prova>=todayISO()?{color:'var(--violet,#8e2cb0)'}:null}>${fmtDate(o.data_prova)}</div></div>
+          <div><div class="muted" style=${{fontSize:'.74rem'}}>Prazo</div><div class="b">${fmtDate(o.prazo)}${o.prazo&&o.prazo_turno?' · '+agNomePer(o.prazo_turno):''}</div></div>
+          <div><div class="muted" style=${{fontSize:'.74rem'}}>Prova</div><div class="b" style=${o.data_prova&&o.data_prova>=todayISO()?{color:'var(--violet,#8e2cb0)'}:null}>${fmtDate(o.data_prova)}${o.data_prova&&o.prova_turno?' · '+agNomePer(o.prova_turno):''}</div></div>
           <div><div class="muted" style=${{fontSize:'.74rem'}}>Entregue</div><div class="b">${o.entregue_em?fmtDate(o.entregue_em.slice(0,10)):'—'}</div></div>
           <div><div class="muted" style=${{fontSize:'.74rem'}}>Responsável</div><div class="b">${(colegas||[]).find(u=>u.id===o.responsavel_id)?.nome||'—'}</div></div>
         </div>
@@ -2232,11 +2300,17 @@ function OrdemDetail({id}){
         </div>`}
       </div>
       <div class="glass panel">
-        <h3>Histórico de status</h3><p class="desc">Trilha de auditoria.</p>
-        ${hist.length===0? html`<div class="muted" style=${{fontSize:'.85rem'}}>Sem mudanças registradas.</div>`
-          : html`<div class="stat-list">${hist.map(h=>html`<div class="it" key=${h.id}>
-            <span>${h.de?STATUS[h.de]?.l+' → ':''}<b>${STATUS[h.para]?.l||h.para}</b></span>
-            <span class="muted" style=${{fontSize:'.76rem'}}>${new Date(h.criado_em).toLocaleDateString('pt-BR')}</span></div>`)}</div>`}
+        <h3>Histórico</h3><p class="desc">Status, prazo e prova — quem mudou e quando.</p>
+        ${(()=>{ /* v1.45: une status + prazo/prova (arrastar na Agenda também fica aqui) */
+          const nomeDe=uid=>(colegas||[]).find(u=>u.id===uid)?.nome;
+          const dtT=(d,t)=>d?fmtDate(d)+(t?' · '+agNomePer(t):''):'data a definir';
+          const lin=[...hist.map(h=>({k:'s'+h.id,em:h.criado_em,txt:html`${h.de?STATUS[h.de]?.l+' → ':''}<b>${STATUS[h.para]?.l||h.para}</b>`,ator:h.ator})),
+            ...histPrazo.map(h=>({k:'p'+h.id,em:h.criado_em,txt:html`${h.campo==='prova'?'Prova':'Prazo'}: ${dtT(h.de_data,h.de_turno)} → <b>${dtT(h.para_data,h.para_turno)}</b>`,ator:h.ator}))]
+            .sort((a,b)=>String(b.em).localeCompare(String(a.em)));
+          return lin.length===0? html`<div class="muted" style=${{fontSize:'.85rem'}}>As mudanças desta OS aparecem aqui.</div>`
+          : html`<div class="stat-list">${lin.map(l=>html`<div class="it" key=${l.k}>
+            <span>${l.txt}${nomeDe(l.ator)?html`<span class="muted" style=${{fontSize:'.74rem'}}> · ${nomeDe(l.ator)}</span>`:''}</span>
+            <span class="muted" style=${{fontSize:'.76rem'}}>${new Date(l.em).toLocaleDateString('pt-BR')}</span></div>`)}</div>`; })()}
       </div>
       <div class="glass panel">
         <div style=${{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px'}}>
@@ -2963,13 +3037,51 @@ const AG_PERIODOS=[['manha','Manhã','🌅'],['tarde','Tarde','☀️'],['noite'
 const agPeriodoAtual=()=>{ const h=new Date().getHours(); return h<12?'manha':(h<18?'tarde':'noite'); };
 const agNomePer=p=>(AG_PERIODOS.find(x=>x[0]===p)||[,'—'])[1];
 const agYmd=d=>{ const x=new Date(d); return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); };
-const agSegunda=d=>{ const x=new Date(d); const w=x.getDay(); x.setDate(x.getDate()+(w===0?-6:1-w)); x.setHours(0,0,0,0); return x; };
+/* v1.45: domingo abre a semana que COMEÇA (o ateliê não abre no domingo; é dia de olhar a semana seguinte). */
+const agSegunda=d=>{ const x=new Date(d); const w=x.getDay(); x.setDate(x.getDate()+(w===0?1:1-w)); x.setHours(0,0,0,0); return x; };
 const AG_DIAS=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
 
+/* v1.45 — ORDENS NA AGENDA (decisões aprovadas no mockup agenda-integrada-ordens.html):
+   a agenda LÊ as ordens (sem cópia) · entram entregas e provas · arrastar muda o prazo da própria OS
+   (Desfazer + histórico no banco, gatilho trg_ordens_prazo) · sem turno = Manhã · atrasada sobe para hoje
+   em vermelho até ser entregue · pronta vira "avisar cliente" · entregue fica riscada como registro. */
+const turnoDaHora = iso => { const h=new Date(iso).getHours(); return h<12?'manha':(h<18?'tarde':'noite'); };
+const OS_CAMPOS='id,numero,descricao,status,prazo,prazo_turno,data_prova,prova_turno,data_entrada,dias_previstos,entregue_em,cliente_id';
+function cartoesDasOrdens(ords, cli, ini, fim, hoje){
+  const out=[];
+  for(const o of ords||[]){
+    if(o.status==='cancelado') continue;
+    const base={os:o, numero:o.numero, cliente:(cli[o.cliente_id]||{}).nome||'', whatsapp:(cli[o.cliente_id]||{}).whatsapp||'', servico:o.descricao||'Serviço'};
+    if(o.status==='entregue'){
+      if(o.entregue_em){ const d=agYmd(o.entregue_em); if(d>=ini&&d<=fim) out.push({...base,id:'e:'+o.id,tipo:'entregue',dia:d,periodo:turnoDaHora(o.entregue_em),movivel:false}); }
+      continue;
+    }
+    const due=dueDate(o);
+    if(due){
+      if(ACTIVE.includes(o.status) && due<hoje){
+        if(hoje>=ini&&hoje<=fim) out.push({...base,id:'d:'+o.id,tipo:'atrasada',dia:hoje,periodo:o.prazo_turno||'manha',atraso:daysBetween(due,hoje),movivel:true,campo:'entrega'});
+      } else if(due>=ini&&due<=fim){
+        const pronta=o.status==='finalizado'||o.status==='aguardando_retirada';
+        out.push({...base,id:'d:'+o.id,tipo:pronta?'pronta':'entrega',dia:due,periodo:o.prazo_turno||'manha',movivel:true,campo:'entrega'});
+      }
+    }
+    if(o.data_prova && ACTIVE.includes(o.status) && o.data_prova>=ini && o.data_prova<=fim)
+      out.push({...base,id:'p:'+o.id,tipo:'prova',dia:o.data_prova,periodo:o.prova_turno||'manha',movivel:true,campo:'prova'});
+  }
+  return out;
+}
+const OS_ORDEM_TIPO={atrasada:0,pronta:1,entrega:2,prova:3,entregue:9};
+const osTag = c => c.tipo==='atrasada' ? 'Atrasada '+c.atraso+(c.atraso===1?' dia':' dias')+' · OS #'+c.numero
+  : ({entrega:'Entrega',prova:'Prova',pronta:'Pronta · avisar',entregue:'Entregue'})[c.tipo]+' · OS #'+c.numero;
+const diaSemDomingo = (iso,d) => { let x=addDays(iso,d); if(new Date(x+'T12:00:00').getDay()===0) x=addDays(x,d); return x; };
+const fmtDiaCurto = iso => { const d=new Date(iso+'T12:00:00'); return ['dom','seg','ter','qua','qui','sex','sáb'][d.getDay()]+' '+String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0'); };
+
 function Agenda(){
-  const {tenantId}=useApp();
+  const {tenantId,role,tenant}=useApp();
+  const podeOS=podeEditar(role,'ordens');
   const [semana,setSemana]=useState(0);
   const [rows,setRows]=useState(null);
+  const [ords,setOrds]=useState([]),[cli,setCli]=useState({}),[desfazer,setDesfazer]=useState(null);
   const [edit,setEdit]=useState(null);      // {id?,dia,periodo,titulo,observacoes}
   const [del,setDel]=useState(null);
   const [arrastando,setArrastando]=useState(null);
@@ -2981,12 +3093,55 @@ function Agenda(){
 
   const carregar=useCallback(async()=>{
     if(!tenantId) return;
-    const data=qd(await db.from('agenda_atividades').select('*')
-      .gte('dia',dias[0].ymd).lte('dia',dias[dias.length-1].ymd)
-      .order('ordem',{ascending:true}).order('created_at',{ascending:true}), 'a agenda');
-    setRows(data||[]);
+    const ini=dias[0].ymd, fim=dias[dias.length-1].ymd, hoje=hojeVis;
+    const iniTs=new Date(dias[0].data).toISOString(), fimD=new Date(dias[dias.length-1].data); fimD.setDate(fimD.getDate()+1);
+    const LIM_SEM=300, LIM_ATR=100;
+    const [ra,rs,rt]=await Promise.all([
+      db.from('agenda_atividades').select('*').eq('tenant_id',tenantId).gte('dia',ini).lte('dia',fim)
+        .order('dia',{ascending:true}).order('ordem',{ascending:true}).order('created_at',{ascending:true}).order('id',{ascending:true}).limit(300),
+      /* Semana: prazo ou prova na semana, ou entregue na semana. Sempre do PRÓPRIO ateliê (não só RLS:
+         quem tem vínculo em dois ateliês veria os dois). */
+      db.from('ordens').select(OS_CAMPOS).eq('tenant_id',tenantId).neq('status','cancelado')
+        .or(`and(prazo.gte.${ini},prazo.lte.${fim}),and(data_prova.gte.${ini},data_prova.lte.${fim}),and(entregue_em.gte."${iniTs}",entregue_em.lt."${fimD.toISOString()}")`)
+        .order('prazo',{ascending:true,nullsFirst:false}).order('id',{ascending:true}).limit(LIM_SEM),
+      /* Atrasadas (vão para hoje): consulta própria, das mais antigas para as mais novas. */
+      db.from('ordens').select(OS_CAMPOS).eq('tenant_id',tenantId).in('status',ACTIVE).lt('prazo',hoje)
+        .order('prazo',{ascending:true}).order('id',{ascending:true}).limit(LIM_ATR),
+    ]);
+    const data=qd(ra,'a agenda');
+    const sem=qd(rs,'as ordens da semana')||[], atr=qd(rt,'as ordens atrasadas')||[];
+    if(sem.length>=LIM_SEM||atr.length>=LIM_ATR) toast('A semana tem muitas ordens: mostrando as '+(sem.length+atr.length)+' primeiras. Use a lista de Ordens para ver todas.','');
+    if((data||[]).length>=300) toast('A semana tem muitas atividades: mostrando as 300 primeiras, por dia.','');
+    const os=[...new Map([...sem,...atr].map(o=>[o.id,o])).values()];
+    /* Clientes ANTES de pintar os cartões (evita piscar "a definir" e trocar o nome em seguida). */
+    const ids=[...new Set(os.map(o=>o.cliente_id).filter(Boolean))];
+    let cmap={};
+    if(ids.length){ const cs=qd(await db.from('clientes').select('id,nome,whatsapp').eq('tenant_id',tenantId).in('id',ids),'as clientes')||[];
+      cmap=Object.fromEntries(cs.map(c=>[c.id,c])); }
+    setRows(data||[]); setCli(cmap); setOrds(os);
   },[tenantId,dias]);
   useEffect(()=>{ carregar(); },[carregar]);
+  useEffect(()=>{ if(!desfazer) return; const t=setTimeout(()=>setDesfazer(null),7000); return ()=>clearTimeout(t); },[desfazer]);
+  /* Domingo: as atrasadas aparecem na segunda (primeiro dia de trabalho da semana mostrada). */
+  const hojeVis=useMemo(()=>{ const h=new Date(); return h.getDay()===0 ? agYmd(agSegunda(h)) : agYmd(h); },[]);
+  const cartoesOS=useMemo(()=>cartoesDasOrdens(ords,cli,dias[0].ymd,dias[dias.length-1].ymd,hojeVis),[ords,cli,dias,hojeVis]);
+
+  /* Cartão de OS → muda o prazo (ou a prova) da própria ordem. Só quem edita ordens. */
+  async function moverOS(c,novoDia,novoPer){
+    if(!podeOS||!c.movivel) return;
+    if(c.dia===novoDia && c.periodo===novoPer) return;
+    const o=c.os, entrega=c.campo==='entrega';
+    const antes= entrega ? {prazo:o.prazo, prazo_turno:o.prazo_turno||null} : {data_prova:o.data_prova, prova_turno:o.prova_turno||null};
+    const patch= entrega ? {prazo:novoDia, prazo_turno:novoPer} : {data_prova:novoDia, prova_turno:novoPer};
+    setOrds(os=>os.map(x=>x.id===o.id?{...x,...patch}:x));           // otimista
+    const {data,error}=await db.from('ordens').update(patch).eq('id',o.id).eq('tenant_id',tenantId).select('id');
+    if(error||!data||!data.length){ toast('Não consegui mudar '+(entrega?'o prazo':'a prova')+'. '+(error?.message||''),'err'); carregar(); return; }
+    setDesfazer({msg:(entrega?'Prazo':'Prova')+' da OS #'+o.numero+' → '+fmtDiaCurto(novoDia)+' · '+agNomePer(novoPer)+'. Fica no histórico da OS.',
+      undo:async()=>{ setDesfazer(null); setOrds(os=>os.map(x=>x.id===o.id?{...x,...antes}:x));
+        const r=await db.from('ordens').update(antes).eq('id',o.id).eq('tenant_id',tenantId).select('id');
+        if(r.error||!r.data||!r.data.length) toast('Não consegui desfazer. '+(r.error?.message||''),'err'); else toast('Desfeito.','ok');
+        carregar(); }});
+  }
 
   /* move = alterar dia e/ou período. Usado pelo arrasto E pelos botões (acessibilidade). */
   async function mover(at,novoDia,novoPer){
@@ -3016,14 +3171,39 @@ function Agenda(){
 
   const rotulo=dias.length?`${dias[0].data.getDate()}/${String(dias[0].data.getMonth()+1).padStart(2,'0')} a ${dias[5].data.getDate()}/${String(dias[5].data.getMonth()+1).padStart(2,'0')}`:'';
   const total=(rows||[]).length, feitas=(rows||[]).filter(r=>r.status==='concluida').length;
+  const nOS=cartoesOS.filter(c=>c.tipo!=='entregue').length;
+  const hojeAtencao=cartoesOS.filter(c=>c.dia===hojeYmd&&c.tipo!=='entregue').length;
+
+  const osCard=c=>{
+    const mexe=podeOS&&c.movivel;
+    const waTxt=c.whatsapp&&c.tipo==='pronta'&&podeOS ? 'https://wa.me/55'+onlyDigits(c.whatsapp)+'?text='+encodeURIComponent('Olá '+(c.cliente||'').split(' ')[0]+'! Seu serviço'+(c.servico?' ("'+c.servico+'")':'')+' está pronto para retirada. 🧵 — '+(tenant?.nome||'')) : '';
+    return html`<div key=${c.id} class=${'ag-card os os-'+c.tipo+(mexe?'':' fixo')+(arrastando==='os:'+c.id?' dragging':'')}
+      draggable=${mexe}
+      onDragStart=${e=>{ if(!mexe) return; setArrastando('os:'+c.id);
+        try{ e.dataTransfer.setData('text/agenda-id','os:'+c.id); e.dataTransfer.setData('text/plain','ag:os:'+c.id); e.dataTransfer.effectAllowed='move'; }catch(_){ } }}
+      onDragEnd=${()=>{ setArrastando(null); setAlvo(null); }}>
+      <div class="tg">${osTag(c)}</div>
+      <button type="button" class="t" title="Abrir a OS" aria-label=${'Abrir a OS #'+c.numero+': '+c.servico} onClick=${()=>go('/ordens/'+c.os.id)}>${c.servico}</button>
+      <div class="o">${c.cliente||'Cliente a definir'}${c.tipo==='atrasada'?' · prazo era '+fmtDate(dueDate(c.os)):''}</div>
+      ${(mexe||waTxt)&&html`<div class="acts">
+        ${waTxt&&html`<a href=${waTxt} target="_blank" rel="noopener" title="Avisar a cliente que está pronto" aria-label=${'Avisar '+(c.cliente||'a cliente')+' pelo WhatsApp'}><${IcWA}/>Avisar</a>`}
+        ${mexe&&AG_PERIODOS.filter(([q])=>q!==c.periodo).map(([q,ql])=>html`
+          <button key=${q} title=${'Mover para '+ql} aria-label=${'Mover a OS #'+c.numero+' para '+ql} onClick=${()=>moverOS(c,c.dia,q)}>${ql.slice(0,1)}</button>`)}
+        ${mexe&&c.tipo!=='atrasada'&&html`<button title="Um dia antes" aria-label=${'Mover a OS #'+c.numero+' um dia antes'} onClick=${()=>moverOS(c,diaSemDomingo(c.dia,-1),c.periodo)}>◀</button>`}
+        ${mexe&&html`<button title="Um dia depois" aria-label=${'Mover a OS #'+c.numero+' um dia depois'} onClick=${()=>moverOS(c,diaSemDomingo(c.dia,1),c.periodo)}>▶</button>`}
+      </div>`}
+    </div>`;
+  };
 
   return html`<${Shell} title="Agenda">
-    <div class="hint">Organize seu dia: crie atividades e <b>arraste</b> para outro dia ou período. Clique para editar.</div>
+    <div class="hint">${podeOS
+      ? html`As ordens com prazo e prova aparecem sozinhas. <b>Arraste</b> (ou use M · T · N e ◀ ▶) para mudar o dia ou o turno — o prazo da OS acompanha.`
+      : html`As ordens com prazo e prova aparecem sozinhas, no dia e no turno combinados.`}</div>
 
     <div class="ag-foco">
-      <span>⏰ Agora é <b>${agNomePer(perAtual)}</b> — foque nas atividades deste período.</span>
+      <span>⏰ Agora é <b>${agNomePer(perAtual)}</b>${hojeAtencao?html` · <b>${hojeAtencao}</b> ${hojeAtencao===1?'ordem pede':'ordens pedem'} atenção hoje`:' — foque nas atividades deste período.'}</span>
       <span style=${{marginLeft:'auto',color:'var(--muted)',fontSize:'.8rem'}}>
-        ${total} atividade${total===1?'':'s'} na semana${total?` · ${feitas} concluída${feitas===1?'':'s'}`:''}</span>
+        ${nOS} ${nOS===1?'ordem':'ordens'} · ${total} atividade${total===1?'':'s'} na semana${total?` · ${feitas} concluída${feitas===1?'':'s'}`:''}</span>
     </div>
 
     <div class="bar" style=${{marginBottom:'12px'}}>
@@ -3048,6 +3228,8 @@ function Agenda(){
           </div>
           ${AG_PERIODOS.map(([pid,plabel,pic])=>{
             const itens=(rows||[]).filter(r=>r.dia===d.ymd&&r.periodo===pid);
+            const osAqui=cartoesOS.filter(c=>c.dia===d.ymd&&c.periodo===pid).sort((a,b)=>(OS_ORDEM_TIPO[a.tipo]??5)-(OS_ORDEM_TIPO[b.tipo]??5));
+            const osAtivos=osAqui.filter(c=>c.tipo!=='entregue'), osFeitos=osAqui.filter(c=>c.tipo==='entregue');
             const chave=d.ymd+'|'+pid, ehAgora=ehHoje&&pid===perAtual;
             return html`<div key=${pid}
               class=${'ag-per'+(ehAgora?' cur':'')+(alvo===chave?' drop-ok':'')}
@@ -3056,14 +3238,16 @@ function Agenda(){
               onDrop=${e=>{ e.preventDefault(); setAlvo(null);
                 let id=arrastando; try{ const t=e.dataTransfer.getData('text/agenda-id')||e.dataTransfer.getData('text/plain')||''; if(/^ag:(.+)$/.test(t)) id=RegExp.$1; }catch(_){ }
                 if(!id) return;                                    /* §15: tipo que não entendo, ignoro */
+                if(String(id).startsWith('os:')){ const c=cartoesOS.find(x=>'os:'+x.id===id); if(c) moverOS(c,d.ymd,pid); return; }
                 const at=(rows||[]).find(r=>r.id===id); if(at) mover(at,d.ymd,pid); }}>
               <div class="ag-per-h">
                 <span>${pic} ${plabel}</span>
                 ${ehAgora&&html`<span class="agora">agora</span>`}
-                <span class="n">${itens.length}</span>
+                <span class="n">${itens.length+osAqui.length}</span>
               </div>
               <div class="ag-per-body">
-                ${itens.length===0? html`<div class="ag-vazio">—</div>`
+                ${osAtivos.map(osCard)}
+                ${itens.length===0&&osAqui.length===0? html`<div class="ag-vazio">—</div>`
                 : itens.map(at=>html`<div key=${at.id}
                     class=${'ag-card'+(at.status==='concluida'?' feito':'')+(arrastando===at.id?' dragging':'')}
                     draggable=${true}
@@ -3081,6 +3265,7 @@ function Agenda(){
                       <button title="Excluir" onClick=${()=>setDel(at)}>🗑</button>
                     </div>
                   </div>`)}
+                ${osFeitos.map(osCard)}
               </div>
             </div>`;
           })}
@@ -3088,6 +3273,8 @@ function Agenda(){
       })}
     </div>`}
 
+    ${desfazer&&html`<div class="ag-undo" role="status"><span>${desfazer.msg}</span>
+      <button onClick=${desfazer.undo}>Desfazer</button></div>`}
     ${edit&&html`<${AgendaForm} row=${edit} dias=${dias} onClose=${()=>setEdit(null)} onSave=${salvar}/>`}
     ${del&&html`<${Confirm} danger text=${'Excluir "'+del.titulo+'"?'} onClose=${()=>setDel(null)} onYes=${()=>excluir(del)}/>`}
   </${Shell}>`;
