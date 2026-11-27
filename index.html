@@ -541,7 +541,7 @@ const html = htm.bind(createElement);
 const SUPABASE_URL = 'https://emyjzjadmxgbtmxnzazu.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVteWp6amFkbXhnYnRteG56YXp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxNTc4MzAsImV4cCI6MjA5NzczMzgzMH0.czJkQRNmGeWCt2fGiIxxssG0b9a7HEx2sDVLycaHVkI';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { db:{ schema:'atelie' } });
-window.APP_VERSION = '1.45.0'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
+window.APP_VERSION = '1.45.1'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
 
 /* ---------- PWA: instalável no desktop + auto-atualização ao abrir (§14.2) ----------
    Manifest gerado em runtime (Blob) para não criar 3º arquivo e manter white-label:
@@ -894,12 +894,13 @@ const STATUS = {
 const STATUS_ORDER = Object.keys(STATUS);
 const ACTIVE = ['orcamento','aberto','em_andamento','costurando','aguardando_prova','aguardando_retirada'];
 const isClosed = s => s==='entregue'||s==='cancelado';
-/* "A receber de verdade": ordem em aberto (ativa) OU com sinal já registrado (valor_pago>0), com saldo.
-   Exclui finalizadas/entregues SEM pagamento lançado — no ateliê, recebidas em dinheiro na retirada e
-   não registradas; contá-las inflava o total com dinheiro já recebido. O que tem sinal registrado segue
-   como recebível (saldo comprovado), assim como o que foi marcado "fiado" na entrega (`a_receber=true`, v1.42).
+/* "A receber de verdade": ordem em aberto (ativa) OU PRONTA (finalizado) OU com sinal já registrado
+   (valor_pago>0), com saldo. v1.45.1: a pronta conta — a dona registra o pagamento ao entregar, e o total
+   precisa baixar junto (antes a pronta ficava fora e o pagamento dela nunca abatia nada).
+   Entregue SEM pagamento lançado e sem "fiado" segue fora (legado: recebida em dinheiro e não registrada).
+   O que foi marcado "fiado" na entrega (`a_receber=true`, v1.42) conta.
    Usado no total das Ordens e no KPI "A receber" do Financeiro. */
-const aReceberConta = o => !!o && o.status!=='cancelado' && pagInfo(o).saldo>0.009 && (ACTIVE.includes(o.status) || (Number(o.valor_pago)||0)>0 || o.a_receber===true);
+const aReceberConta = o => !!o && o.status!=='cancelado' && pagInfo(o).saldo>0.009 && (ACTIVE.includes(o.status) || o.status==='finalizado' || (Number(o.valor_pago)||0)>0 || o.a_receber===true);
 const dueDate = o => o.prazo || (o.dias_previstos&&o.data_entrada ? addDays(o.data_entrada,o.dias_previstos) : null);
 const isLate = o => ACTIVE.includes(o.status) && (()=>{ const d=dueDate(o); return !!d && d<todayISO(); })();
 const bdayThisMonth = c => !!c.nascimento && Number(c.nascimento.slice(5,7))===(new Date().getMonth()+1);
@@ -2108,14 +2109,14 @@ function Ordens(){
       <div class="search"><input placeholder="Buscar por #, cliente ou serviço…" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
       <select value=${filt} onInput=${e=>setFilt(e.target.value)} style=${{maxWidth:'210px'}}>
         <option value="todas">Todas</option><option value="minhas">Minhas ordens</option><option value="ativas">Em aberto</option><option value="atrasadas">Atrasadas</option>
-        ${comValor&&html`<option value="receber">A receber (em aberto + sinal)</option><option value="saldo">Com saldo a receber (tudo)</option>`}
+        ${comValor&&html`<option value="receber">A receber (em aberto, prontas, sinal e fiado)</option><option value="saldo">Com saldo a receber (tudo)</option>`}
         <option disabled>──────</option>${STATUS_ORDER.map(s=>html`<option key=${s} value=${s}>${STATUS[s].l}</option>`)}
       </select>
       ${pode&&html`<button class="btn pri" onClick=${()=>setEdit({})}><${Ic} d=${I.plus}/>Nova OS</button>`}
     </div>
     ${comValor&&totalSaldo>0.009&&html`<button class="glass panel" onClick=${()=>{setQ('');setFilt('receber');}}
       style=${{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px',width:'100%',textAlign:'left',cursor:'pointer',border:'none',padding:'12px 16px',marginBottom:'12px'}}>
-      <span class="muted" style=${{fontSize:'.86rem'}}>Total a receber <span style=${{opacity:.7}}>— ordens em aberto e com sinal</span></span>
+      <span class="muted" style=${{fontSize:'.86rem'}}>Total a receber <span style=${{opacity:.7}}>— em aberto, prontas, com sinal ou fiado</span></span>
       <span class="b" style=${{color:'#b3452f',fontSize:'1.1rem'}}>${BRL(totalSaldo)}</span>
     </button>`}
     <div class="glass panel">
@@ -2502,8 +2503,8 @@ function Financeiro(){
     .filter(o=>!o.entregue_em && o.status!=='cancelado' && (Number(o.valor_pago)||0)>0)
     .reduce((a,o)=>a+Math.min(Number(o.valor)||0, Number(o.valor_pago)||0),0),[ordAdiant]);
   /* "A receber" = saldo das ORDENS pela conta HONESTA (`aReceberConta`, mesma da tela Ordens):
-     ordens em aberto (ativas) OU com sinal registrado. v1.41: finalizadas/entregues sem pagamento
-     lançado (recebidas em dinheiro na retirada, não registradas) NÃO entram — antes inflavam o total.
+     ordens em aberto (ativas), prontas (v1.45.1) OU com sinal registrado. Entregues sem pagamento
+     lançado e sem fiado (recebidas em dinheiro na retirada, não registradas) NÃO entram.
      Clica → Ordens filtradas por "A receber" (mesmo conjunto → número bate com a lista). */
   const aReceberOrdens=useMemo(()=>(ordAdiant||[])
     .filter(aReceberConta)
@@ -2542,7 +2543,7 @@ function Financeiro(){
       <div class="glass kpi ok" style=${{cursor:'default'}} title=${aExecutar>0?('Regime de caixa. Adiantamentos a executar: '+BRL(aExecutar)):'Regime de caixa.'}><div class="n" style=${{fontSize:'1.5rem'}}>${BRL(kpis.rec)}</div><div class="l">Recebido no mês${aExecutar>0?html`<span style=${{display:'block',fontSize:'.72rem',opacity:.85}}>inclui adiantamentos</span>`:''}</div></div>
       <div class="glass kpi" style=${{cursor:'default'}}><div class="n" style=${{fontSize:'1.5rem',color:'var(--danger)'}}>${BRL(kpis.desp)}</div><div class="l">Pago no mês</div></div>
       <div class="glass kpi" style=${{cursor:'default'}}><div class="n" style=${{fontSize:'1.5rem',color:kpis.saldo>=0?'var(--ok)':'var(--danger)'}}>${BRL(kpis.saldo)}</div><div class="l">Saldo do mês</div></div>
-      <button class="glass kpi warn" onClick=${()=>go('/ordens?f=receber')} title="Ordens em aberto e com sinal — clique para ver a lista"><div class="n" style=${{fontSize:'1.5rem'}}>${BRL(aReceberOrdens)}</div><div class="l">A receber (ordens)</div></button>
+      <button class="glass kpi warn" onClick=${()=>go('/ordens?f=receber')} title="Ordens em aberto, prontas, com sinal ou fiado — clique para ver a lista"><div class="n" style=${{fontSize:'1.5rem'}}>${BRL(aReceberOrdens)}</div><div class="l">A receber (ordens)</div></button>
     </div>
     <div class="glass panel" style=${{marginTop:'18px'}}>
       <div style=${{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',flexWrap:'wrap'}}>
