@@ -255,6 +255,9 @@
   /* alerts balloon */
   .bell-badge{position:absolute;top:-5px;right:-5px;background:var(--danger);color:#fff;font-size:.62rem;font-weight:700;min-width:16px;height:16px;border-radius:999px;display:grid;place-items:center;padding:0 3px}
   .pop{position:absolute;right:0;top:46px;width:310px;max-height:66vh;overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:.8rem;box-shadow:0 18px 50px rgba(46,43,49,.25);z-index:30}
+  /* v1.46: no celular o sino não fica na borda — o aviso saía cortado à esquerda. Fica preso à barra do topo
+     (o backdrop-filter dela é o bloco de contenção do fixed), sempre dentro da tela. */
+  @media (max-width:600px){ .pop{position:fixed;left:12px;right:12px;top:92px;width:auto} }
   .pop-h{padding:12px 14px;font-weight:600;border-bottom:1px solid var(--border)}
   .pop-empty{padding:22px 14px;color:var(--muted);font-size:.86rem;text-align:center}
   .pop-it{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;padding:11px 14px;border:0;border-bottom:1px solid rgba(231,221,208,.6);background:transparent;cursor:pointer;font-family:inherit;font-size:.83rem;line-height:1.35}
@@ -541,7 +544,7 @@ const html = htm.bind(createElement);
 const SUPABASE_URL = 'https://emyjzjadmxgbtmxnzazu.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVteWp6amFkbXhnYnRteG56YXp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxNTc4MzAsImV4cCI6MjA5NzczMzgzMH0.czJkQRNmGeWCt2fGiIxxssG0b9a7HEx2sDVLycaHVkI';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { db:{ schema:'atelie' } });
-window.APP_VERSION = '1.45.1'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
+window.APP_VERSION = '1.46.0'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
 
 /* ---------- PWA: instalável no desktop + auto-atualização ao abrir (§14.2) ----------
    Manifest gerado em runtime (Blob) para não criar 3º arquivo e manter white-label:
@@ -727,7 +730,10 @@ const moedaFmt = n => (n===''||n==null||isNaN(Number(n))) ? '' : Number(n).toLoc
 const moedaBlur = v => String(v).trim()==='' ? '' : moedaFmt(moedaParse(v));
 const fmtDate = d => d ? new Date(d+'T00:00:00').toLocaleDateString('pt-BR') : '—';
 const fmtDateTime = x => { if(!x) return '—'; const d=new Date(String(x).replace(' ','T').replace(/([+-]\d{2})$/,'$1:00')); return isNaN(d)?'—':d.toLocaleDateString('pt-BR'); };
-const todayISO = () => new Date().toISOString().slice(0,10);
+/* v1.46: "hoje" no fuso do aparelho. Antes era o dia em UTC — das 21h às 24h em Salvador já virava amanhã
+   (data do pagamento, vencimento e Fechamento do dia caíam no dia seguinte). */
+const todayISO = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+const dataPagValida = d => /^\d{4}-\d{2}-\d{2}$/.test(d||'') && d>='2020-01-01' && d<=todayISO(); /* v1.46: data do pagamento — nunca no futuro */
 const monthStart = () => { const d=new Date(); return new Date(d.getFullYear(),d.getMonth(),1).toISOString().slice(0,10); };
 const daysBetween = (a,b) => Math.round((new Date(b)-new Date(a))/86400000);
 const addDays = (iso,n) => { const d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()+Number(n||0)); return d.toISOString().slice(0,10); };
@@ -797,7 +803,9 @@ const recebidoMes = (rows, ms) => (rows||[])
      delta > 0 → recebimento;  delta < 0 → ESTORNO (receita negativa, aceita: valor é
      numeric(12,2) sem check>0). Chamar de novo com o mesmo valor_pago dá delta 0 → nada.
    Regime de caixa: a linha é datada em hoje (mês do evento). Trilha preservada (nunca apaga). */
-async function sincronizarReceitaOS(tenantId, o, valorPagoAlvo){
+/* v1.46: `dataPag` (opcional, YYYY-MM-DD) = dia em que o dinheiro entrou, escolhido na entrega ou no
+   "Registrar pagamento". Só vale para recebimento (delta>0) e nunca no futuro; senão, hoje. */
+async function sincronizarReceitaOS(tenantId, o, valorPagoAlvo, dataPag){
   if(!o || !o.id) return {error:null, delta:0};
   const alvo=+(Math.max(Number(valorPagoAlvo)||0,0)).toFixed(2);
   const sel=await db.from('financeiro_lancamentos').select('valor').eq('ordem_id',o.id).eq('tipo','receita').eq('pago',true);
@@ -806,11 +814,12 @@ async function sincronizarReceitaOS(tenantId, o, valorPagoAlvo){
   const delta=+(alvo-soma).toFixed(2);
   if(Math.abs(delta)<0.005) return {error:null, delta:0};
   const hoje=todayISO();
+  const dia=(delta>0 && dataPagValida(dataPag)) ? dataPag : hoje;
   const cab='OS #'+(o.numero??'')+(o.descricao?' — '+String(o.descricao).slice(0,60):'');
   const desc=delta>0?cab:('Estorno '+cab);
   const ins=await db.from('financeiro_lancamentos').insert({
     tenant_id:tenantId, tipo:'receita', descricao:desc, valor:delta,
-    vencimento:hoje, pago:true, pago_em:hoje, ordem_id:o.id, cliente_id:o.cliente_id||null });
+    vencimento:dia, pago:true, pago_em:dia, ordem_id:o.id, cliente_id:o.cliente_id||null });
   return {error:ins.error, delta};
 }
 /* Sincroniza o OUTRO lado (BUG B): quando o Financeiro muda uma receita de OS (excluir / baixar
@@ -1365,24 +1374,51 @@ function useColegas(){
 }
 function AlertsBell(){
   const [open,setOpen]=useState(false);
-  const [al,setAl]=useState({late:[],low:[],hoje:[]});
+  const [al,setAl]=useState({late:[],low:[],hoje:[],paradas:[]});
   const upd=useUpdate(); // mesmo estado único do VersionGate: aviso de atualização entra aqui também
-  const {role,isAdmin}=useApp();
+  const {role,isAdmin,tenant}=useApp();
+  const podeOS=podeEditar(role,'ordens');
   /* v1.44: cada aviso só aparece para quem tem acesso à tela de destino (quadro de acesso por papel). */
   const veOrdens=rotaPermitida('ordens',role,isAdmin), veEstoque=rotaPermitida('estoque',role,isAdmin);
   useEffect(()=>{ (async()=>{
     const [rOs,rPr]=await Promise.all([
-      veOrdens ? db.from('ordens').select('id,numero,descricao,status,prazo,prazo_turno,data_entrada,dias_previstos,data_prova,prova_turno,entregue_em') : Promise.resolve({data:[]}),
+      veOrdens ? db.from('ordens').select('id,numero,descricao,status,prazo,prazo_turno,data_entrada,dias_previstos,data_prova,prova_turno,entregue_em,cliente_id') : Promise.resolve({data:[]}),
       veEstoque ? db.from('estoque_produtos').select('id,nome,quantidade,quantidade_minima,unidade') : Promise.resolve({data:[]}),
     ]);
     const os=qd(rOs,'os alertas de prazo')||[], pr=qd(rPr,'os alertas de estoque')||[];
     /* v1.45: entregas e provas de HOJE (as atrasadas já vêm em "late"). Mesma regra dos cartões da Agenda. */
     const hj=agYmd(new Date());
     const hoje=cartoesDasOrdens(os,{},hj,hj,hj).filter(c=>c.tipo==='entrega'||c.tipo==='prova'||c.tipo==='pronta');
-    setAl({ late:os.filter(isLate), low:pr.filter(p=>Number(p.quantidade)<=Number(p.quantidade_minima)), hoje });
+    /* v1.46 (pedido da Aimée, 01/12): peça PRONTA há 7 dias ou mais esperando retirada → aviso com WhatsApp.
+       "Pronta desde" = início da sequência atual de status Pronta (finalizado/aguardando_retirada) no histórico,
+       então finalizado → aguardando_retirada não zera a contagem. Sem histórico: conta desde o prazo.
+       Uma peça pronta parada tem prioridade sobre o aviso de "atrasada" (mensagem certa + WhatsApp). */
+    const PRONTA=['finalizado','aguardando_retirada'];
+    const idsHoje=new Set(hoje.map(c=>c.os.id));
+    const prontas=os.filter(o=>PRONTA.includes(o.status)&&!idsHoje.has(o.id));
+    let paradas=[];
+    if(prontas.length){
+      const [rH,rC]=await Promise.all([
+        db.from('ordem_status_history').select('ordem_id,para,criado_em').in('ordem_id',prontas.map(o=>o.id)).order('criado_em',{ascending:false}),
+        db.from('clientes').select('id,nome,whatsapp').in('id',[...new Set(prontas.map(o=>o.cliente_id).filter(Boolean))]),
+      ]);
+      const desde={}, fechado={};
+      for(const h of (qd(rH,'o histórico das peças prontas')||[])){   // do mais recente para o mais antigo
+        if(fechado[h.ordem_id]) continue;
+        if(PRONTA.includes(h.para)) desde[h.ordem_id]=h.criado_em; else fechado[h.ordem_id]=true;
+      }
+      const cli=Object.fromEntries((qd(rC,'os clientes das peças prontas')||[]).map(c=>[c.id,c]));
+      paradas=prontas.map(o=>{ const ini=desde[o.id]?agYmd(desde[o.id]):dueDate(o);
+          return {o, c:cli[o.cliente_id]||{}, dias:ini?daysBetween(ini,hj):0}; })
+        .filter(x=>x.dias>=7).sort((a,b)=>b.dias-a.dias);
+    }
+    const idsParadas=new Set(paradas.map(x=>x.o.id));
+    const late=os.filter(o=>isLate(o)&&!idsParadas.has(o.id));
+    setAl({ late, low:pr.filter(p=>Number(p.quantidade)<=Number(p.quantidade_minima)), hoje, paradas });
   })(); },[]);
+  const waPronta=x=>'https://wa.me/55'+onlyDigits(x.c.whatsapp)+'?text='+encodeURIComponent('Olá '+(x.c.nome||'').split(' ')[0]+'! Seu serviço'+(x.o.descricao?' ("'+x.o.descricao+'")':'')+' está pronto e esperando por você aqui no ateliê. 🧵 — '+(tenant?.nome||''));
   const temUpdate=!!upd.nova, escalar=temUpdate&&updateEscalando();
-  const n=al.late.length+al.low.length+al.hoje.length+(temUpdate?1:0); // o aviso de atualização conta no badge
+  const n=al.late.length+al.low.length+al.hoje.length+al.paradas.length+(temUpdate?1:0); // o aviso de atualização conta no badge
   return html`<div style=${{position:'relative'}}>
     <button class="btn ghost sm" style=${{position:'relative'}} title="Avisos" onClick=${()=>setOpen(o=>!o)}><${Ic} d=${I.bell}/>${n>0&&html`<span class="bell-badge">${n}</span>`}</button>
     ${open&&html`<div class="pop">
@@ -1395,6 +1431,11 @@ function AlertsBell(){
         <span class="pi-ic warn"><${Ic} d=${I.alert}/></span><span><b>OS #${o.numero}</b> atrasada<br/><span class="muted">${o.descricao||'serviço'} · venc. ${fmtDate(dueDate(o))}</span></span></button>`)}
       ${al.hoje.map(c=>html`<button class="pop-it" key=${'h'+c.id} onClick=${()=>{setOpen(false);go('/ordens/'+c.os.id);}}>
         <span class="pi-ic low"><${Ic} d=${I.spark}/></span><span><b>OS #${c.numero}</b> ${c.tipo==='prova'?'prova hoje':(c.tipo==='pronta'?'pronta · retirada hoje':'entrega hoje')}<br/><span class="muted">${c.servico} · ${agNomePer(c.periodo)}</span></span></button>`)}
+      ${al.paradas.map(x=>html`<div key=${'r'+x.o.id} style=${{display:'flex',alignItems:'center',borderBottom:'1px solid rgba(231,221,208,.6)'}}>
+        <button class="pop-it" style=${{borderBottom:0,flex:'1 1 auto'}} onClick=${()=>{setOpen(false);go('/ordens/'+x.o.id);}}>
+          <span class="pi-ic warn"><${Ic} d=${I.box}/></span><span><b>OS #${x.o.numero}</b> pronta há ${x.dias} dias<br/><span class="muted">${(x.c.nome||'Cliente')+' · '+(x.o.descricao||'serviço')}</span></span></button>
+        ${podeOS&&x.c.whatsapp&&html`<a class="btn sm wa" target="_blank" rel="noopener" title="Chamar a cliente no WhatsApp" aria-label=${'Chamar '+(x.c.nome||'a cliente')+' no WhatsApp'} href=${waPronta(x)} style=${{margin:'0 12px 0 0',flex:'0 0 auto'}}><${IcWA}/></a>`}
+      </div>`)}
       ${al.low.map(p=>html`<button class="pop-it" key=${'e'+p.id} onClick=${()=>{setOpen(false);go('/estoque');}}>
         <span class="pi-ic low"><${Ic} d=${I.box}/></span><span><b>${p.nome}</b> em baixa<br/><span class="muted">${p.quantidade} ${p.unidade} (mín. ${p.quantidade_minima})</span></span></button>`)}
     </div>`}
@@ -2140,7 +2181,14 @@ function OrdemDetail({id}){
   const statusOpc=role==='costureira'?STATUS_ORDER.filter(s=>s!=='entregue'&&s!=='cancelado'):STATUS_ORDER;
   const colegas=useColegas(); const usuarios=useMemo(()=>(colegas||[]).filter(u=>!u.suporte),[colegas]);
   const [histPrazo,setHistPrazo]=useState([]);
-  const [o,setO]=useState(null),[cli,setCli]=useState(null),[hist,setHist]=useState([]),[itens,setItens]=useState([]),[clientes]=useRows('clientes',{order:'nome',asc:true}),[servicos]=useRows('servicos',{order:'nome',asc:true}),[edit,setEdit]=useState(false),[del,setDel]=useState(false),[pagInput,setPagInput]=useState(''),[fotos,setFotos]=useState([]),[upBusy,setUpBusy]=useState(false),[more,setMore]=useState(false),[entrega,setEntrega]=useState(false),[parcial,setParcial]=useState(false);
+  const [o,setO]=useState(null),[cli,setCli]=useState(null),[hist,setHist]=useState([]),[itens,setItens]=useState([]),[clientes]=useRows('clientes',{order:'nome',asc:true}),[servicos]=useRows('servicos',{order:'nome',asc:true}),[edit,setEdit]=useState(false),[del,setDel]=useState(false),[pagInput,setPagInput]=useState(''),[fotos,setFotos]=useState([]),[upBusy,setUpBusy]=useState(false),[more,setMore]=useState(false),[entrega,setEntrega]=useState(false),[parcial,setParcial]=useState(false),[dataPag,setDataPag]=useState(todayISO);
+  /* v1.46: data em que o dinheiro entrou (padrão hoje). Futuro ou vazio → avisa e não grava. */
+  const dataPagOk=()=>{ if(dataPagValida(dataPag)) return true; toast('Data do pagamento inválida — use hoje ou um dia anterior.','err'); return false; };
+  const emDia=()=>dataPag!==todayISO()?' em '+fmtDate(dataPag):'';
+  /* v1.46: trava de clique duplo nas ações de dinheiro — dois cliques simultâneos liam a mesma soma no
+     Financeiro e lançavam o valor duas vezes. Enquanto uma gravação roda, o segundo clique é ignorado. */
+  const travaPag=useRef(false);
+  const comTrava=fn=>async(...a)=>{ if(travaPag.current) return; travaPag.current=true; try{ await fn(...a); } finally{ travaPag.current=false; } };
   const load=useCallback(async()=>{
     const data=qd(await db.from('ordens').select('*').eq('id',id).maybeSingle(), 'a ordem de serviço'); setO(data);
     if(data?.cliente_id){ setCli(qd(await db.from('clientes').select('*').eq('id',data.cliente_id).maybeSingle(), 'a cliente')); } else setCli(null);
@@ -2155,40 +2203,42 @@ function OrdemDetail({id}){
   const itSub=it=>it.subtotal!=null?Number(it.subtotal):(Number(it.quantidade)||0)*(Number(it.valor_unit)||0);
   useEffect(()=>{load();},[id]);
   async function setStatus(s){
-    if(s==='entregue' && pagInfo(o).saldo>0.009){ setParcial(false); setEntrega(true); return; } /* v1.42: entrega com saldo → folha de recebimento */
+    if(s==='entregue' && pagInfo(o).saldo>0.009){ setParcial(false); setDataPag(todayISO()); setEntrega(true); return; } /* v1.42: entrega com saldo → folha de recebimento */
     const patch={status:s}; if(s==='entregue'){ patch.entregue_em=new Date().toISOString(); patch.a_receber=false; }
     const {error}=await db.from('ordens').update(patch).eq('id',id); if(error)toast('Erro: '+error.message,'err'); else {toast('Status atualizado.','ok');load();} }
   /* v1.42 — recebimento na entrega (3 saídas). Reusa a sincronização idempotente da v1.31; sem lógica financeira nova. */
-  async function entregarRecebido(){ const info=pagInfo(o); const novo=info.net;
+  async function entregarRecebido(){ if(!dataPagOk()) return; const info=pagInfo(o); const novo=info.net;
     const {error}=await db.from('ordens').update({status:'entregue',entregue_em:new Date().toISOString(),valor_pago:novo,a_receber:false}).eq('id',id);
     if(error){ toast('Erro: '+error.message,'err'); return; }
-    const lr=await sincronizarReceitaOS(tenantId,o,novo); setEntrega(false); load();
+    const lr=await sincronizarReceitaOS(tenantId,o,novo,dataPag); setEntrega(false); load();
     if(lr&&lr.error) toast('Entregue. Pagamento salvo, mas o lançamento no Financeiro falhou: '+lr.error.message,'err');
-    else toast('Entregue e recebido '+BRL(+(novo-info.pago).toFixed(2))+' — no Financeiro.','ok'); }
+    else toast('Entregue e recebido '+BRL(+(novo-info.pago).toFixed(2))+emDia()+' — no Financeiro.','ok'); }
   async function entregarFiado(){
     const {error}=await db.from('ordens').update({status:'entregue',entregue_em:new Date().toISOString(),a_receber:true}).eq('id',id);
     if(error){ toast('Erro: '+error.message,'err'); return; }
     setEntrega(false); load(); toast('Entregue (fiado) — segue em "A receber".','ok'); }
   async function entregarParcial(){ const info=pagInfo(o); const add=moedaParse(pagInput);
     if(!(add>0)){ toast('Informe o valor recebido.','err'); return; }
+    if(!dataPagOk()) return;
     const novo=Math.min(info.net, info.pago+add); const recebido=+(novo-info.pago).toFixed(2);
     if(!(recebido>0)){ toast('Não há valor novo a registrar.','err'); return; }
     const {error}=await db.from('ordens').update({status:'entregue',entregue_em:new Date().toISOString(),valor_pago:novo,a_receber:true}).eq('id',id); /* resto é fiado → fica em "A receber" mesmo se a receita for editada depois */
     if(error){ toast('Erro: '+error.message,'err'); return; }
-    const lr=await sincronizarReceitaOS(tenantId,o,novo); setPagInput(''); setParcial(false); setEntrega(false); load();
+    const lr=await sincronizarReceitaOS(tenantId,o,novo,dataPag); setPagInput(''); setParcial(false); setEntrega(false); load();
     if(lr&&lr.error) toast('Entregue. Pagamento salvo, mas o lançamento falhou: '+lr.error.message,'err');
-    else toast('Entregue · recebido '+BRL(recebido)+' — no Financeiro. Resta '+BRL(+(info.net-novo).toFixed(2)),'ok'); }
+    else toast('Entregue · recebido '+BRL(recebido)+emDia()+' — no Financeiro. Resta '+BRL(+(info.net-novo).toFixed(2)),'ok'); }
   async function registrarPag(modo){ const info=pagInfo(o);
     const novo = modo==='quitar' ? info.net : Math.min(info.net, info.pago + moedaParse(pagInput));
     if(modo!=='quitar' && !(moedaParse(pagInput)>0)){ toast('Informe um valor.','err'); return; }
     const recebido=+(novo-info.pago).toFixed(2);
     if(!(recebido>0)){ toast('Não há valor novo a registrar.','err'); return; }
+    if(!dataPagOk()) return;
     const {error}=await db.from('ordens').update({valor_pago:novo}).eq('id',id);
     if(error){ toast('Erro: '+error.message,'err'); return; }
-    const lr=await sincronizarReceitaOS(tenantId,o,novo);
-    setPagInput(''); load();
+    const lr=await sincronizarReceitaOS(tenantId,o,novo,dataPag);
+    const msgDia=emDia(); setPagInput(''); setDataPag(todayISO()); load();
     if(lr&&lr.error) toast('Pagamento salvo, mas o lançamento no Financeiro falhou: '+lr.error.message,'err');
-    else toast('Recebido '+BRL(recebido)+' — lançado no Financeiro.','ok'); }
+    else toast('Recebido '+BRL(recebido)+msgDia+' — lançado no Financeiro.','ok'); }
   async function uploadFoto(e){ const file=e.target.files&&e.target.files[0]; if(e.target) e.target.value=''; if(!file) return;
     if(!/^image\//.test(file.type)){ toast('Selecione uma imagem.','err'); return; }
     setUpBusy(true);
@@ -2290,8 +2340,9 @@ function OrdemDetail({id}){
           <div style=${{display:'flex',justifyContent:'space-between',fontWeight:700,marginTop:'2px',color:p.saldo>0.009?'#b3452f':'#2f6b43'}}><span>${p.saldo>0.009?'Saldo a receber':'Quitado'}</span><span>${p.saldo>0.009?BRL(p.saldo):'✓'}</span></div>
           ${pode&&p.saldo>0.009&&html`<div style=${{display:'flex',gap:'6px',marginTop:'10px',flexWrap:'wrap',alignItems:'center'}}>
             <input type="text" inputmode="decimal" placeholder="Valor recebido" value=${pagInput} onInput=${e=>setPagInput(e.target.value)} onBlur=${e=>setPagInput(moedaBlur(e.target.value))} style=${{flex:'1 1 120px',maxWidth:'160px'}}/>
-            <button class="btn sm" onClick=${()=>registrarPag('add')}>Registrar</button>
-            <button class="btn sm pri" onClick=${()=>registrarPag('quitar')}>Quitar tudo</button>
+            <input type="date" aria-label="Data do pagamento" title="Data do pagamento" value=${dataPag} max=${todayISO()} onInput=${e=>setDataPag(e.target.value)} style=${{flex:'1 1 140px',maxWidth:'170px'}}/>
+            <button class="btn sm" onClick=${comTrava(()=>registrarPag('add'))}>Registrar</button>
+            <button class="btn sm pri" onClick=${comTrava(()=>registrarPag('quitar'))}>Quitar tudo</button>
           </div>`}
         </div>`; })()}
         ${o.observacoes&&html`<div class="notice" style=${{marginTop:'14px'}}>${o.observacoes}</div>`}
@@ -2341,18 +2392,22 @@ function OrdemDetail({id}){
         <span style=${{fontSize:'.82rem',color:'#7a3a2c',fontWeight:600}}>Falta receber</span>
         <span style=${{fontSize:'1.2rem',color:'var(--danger)',fontWeight:700}}>${BRL(pagInfo(o).saldo)}</span>
       </div>
+      <div style=${{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'10px',margin:'0 0 12px'}}>
+        <label for="data-pag" style=${{margin:0,fontSize:'.82rem'}}>Data do pagamento</label>
+        <input id="data-pag" type="date" value=${dataPag} max=${todayISO()} onInput=${e=>setDataPag(e.target.value)} style=${{maxWidth:'170px'}}/>
+      </div>
       ${!parcial ? html`<${Fragment}>
         <p style=${{fontSize:'.85rem',fontWeight:600,margin:'0 0 8px'}}>Como foi o pagamento?</p>
-        <button class="btn pri" style=${{width:'100%',minHeight:'46px',marginBottom:'8px'}} onClick=${entregarRecebido}>✓ Recebi tudo — ${BRL(pagInfo(o).saldo)}</button>
+        <button class="btn pri" style=${{width:'100%',minHeight:'46px',marginBottom:'8px'}} onClick=${comTrava(entregarRecebido)}>✓ Recebi tudo — ${BRL(pagInfo(o).saldo)}</button>
         <button class="btn" style=${{width:'100%',minHeight:'46px',marginBottom:'8px'}} onClick=${entregarFiado}>Fiado — vou receber depois</button>
         <button class="btn ghost" style=${{width:'100%',minHeight:'44px'}} onClick=${()=>setParcial(true)}>Recebi só uma parte…</button>
-        <p class="desc" style=${{textAlign:'center',margin:'10px 0 0'}}>Se recebeu, já entra no Fechamento do dia.</p>
+        <p class="desc" style=${{textAlign:'center',margin:'10px 0 0'}}>${dataPag===todayISO()?'Se recebeu, já entra no Fechamento do dia.':'O valor recebido entra no Financeiro na data escolhida; o fiado segue em A receber.'}</p>
       </${Fragment}>` : html`<${Fragment}>
         <label>Quanto recebeu agora?</label>
         <input type="text" inputmode="decimal" placeholder="Valor recebido (R$)" value=${pagInput} onInput=${e=>setPagInput(e.target.value)} onBlur=${e=>setPagInput(moedaBlur(e.target.value))}/>
         <div style=${{display:'flex',gap:'8px',marginTop:'12px'}}>
           <button class="btn" style=${{flex:'1',minHeight:'46px'}} onClick=${()=>setParcial(false)}>Voltar</button>
-          <button class="btn pri" style=${{flex:'1',minHeight:'46px'}} onClick=${entregarParcial}>Confirmar e entregar</button>
+          <button class="btn pri" style=${{flex:'1',minHeight:'46px'}} onClick=${comTrava(entregarParcial)}>Confirmar e entregar</button>
         </div>
       </${Fragment}>`}
     </${Modal}>`}
@@ -2471,7 +2526,9 @@ function Estoque(){
 function LancForm({row,onClose,onSaved,tenantId,categorias}){
   const [f,setF]=useState(()=>({tipo:'receita',categoria_id:'',descricao:'',valor:'',vencimento:todayISO(),pago:true,...(row||{}), valor: row&&row.valor!=null?moedaFmt(row.valor):''}));
   const [busy,setBusy]=useState(false); const set=(k,v)=>setF(x=>({...x,[k]:v}));
-  async function save(){ const valorNum=moedaParse(f.valor); if(String(f.valor).trim()===''||!(valorNum>0)){toast('Informe um valor válido.','err');return;} setBusy(true);
+  async function save(){ const valorNum=moedaParse(f.valor); if(String(f.valor).trim()===''||!(valorNum>0)){toast('Informe um valor válido.','err');return;}
+    if(f.pago && f.pago_em && !dataPagValida(f.pago_em)){toast('Data do '+(f.tipo==='despesa'?'pagamento':'recebimento')+' inválida — use hoje ou um dia anterior.','err');return;} /* v1.46 */
+    setBusy(true);
     const payload={tenant_id:tenantId,tipo:f.tipo,categoria_id:f.categoria_id||null,descricao:f.descricao||null,valor:valorNum,
       vencimento:f.vencimento||null,pago:!!f.pago,pago_em:f.pago?(f.pago_em||todayISO()):null};
     const res=row?.id?await db.from('financeiro_lancamentos').update(payload).eq('id',row.id):await db.from('financeiro_lancamentos').insert(payload);
@@ -2487,6 +2544,9 @@ function LancForm({row,onClose,onSaved,tenantId,categorias}){
     <div class="f3"><div><label>Valor (R$)</label><input type="text" inputmode="decimal" placeholder="0,00" value=${f.valor} onInput=${e=>set('valor',e.target.value)} onBlur=${e=>set('valor',moedaBlur(e.target.value))}/></div>
       <div><label>Vencimento</label><input type="date" value=${f.vencimento||''} onInput=${e=>set('vencimento',e.target.value)}/></div>
       <div><label>Pago/Recebido</label><select value=${f.pago?'1':'0'} onInput=${e=>set('pago',e.target.value==='1')}><option value="1">Sim</option><option value="0">Não</option></select></div></div>
+    ${f.pago&&html`<div class="f3"><div><label for="lanc-pago-em">${f.tipo==='despesa'?'Pago em':'Recebido em'}</label>
+      <input id="lanc-pago-em" type="date" value=${f.pago_em||todayISO()} max=${todayISO()} onInput=${e=>set('pago_em',e.target.value)}/></div></div>
+    <p class="desc" style=${{margin:'4px 0 0'}}>O valor conta no mês desta data.</p>`}
   </${Modal}>`;
 }
 function Financeiro(){
