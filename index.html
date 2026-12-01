@@ -252,6 +252,27 @@
   .seg{display:inline-flex;gap:6px;flex-wrap:wrap}
   .chip{border:1px solid var(--border);background:rgba(255,255,255,.6);border-radius:999px;padding:7px 13px;font-size:.82rem;cursor:pointer;font-family:inherit;color:var(--fg);font-weight:500}
   .chip.on{background:var(--plum);border-color:var(--plum);color:#fff}
+  /* v1.47 Comunicados: lista de marcar, barra de progresso, próxima da fila */
+  input[type=checkbox]{width:20px;height:20px;min-height:0;padding:0;margin:0;flex:0 0 auto;accent-color:var(--plum);cursor:pointer;box-shadow:none}
+  .pick-list{max-height:52vh;overflow:auto;border:1px solid var(--border);border-radius:12px;background:rgba(255,255,255,.5)}
+  .pick-row{display:flex;align-items:center;gap:12px;padding:8px 12px;margin:0;border-bottom:1px solid rgba(231,221,208,.6);cursor:pointer;min-height:52px;font-weight:400;font-size:.9rem;color:var(--fg)}
+  .pick-row:last-child{border-bottom:0}
+  .pick-row .nm{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+  .pick-row .nm small{display:block;font-weight:400;color:var(--muted);font-size:.76rem;margin-top:2px}
+  .pick-row.off{opacity:.55;cursor:default}
+  .pick-row .btn.sm{min-height:40px;min-width:40px}
+  .ck-hit{display:grid;place-items:center;width:44px;height:44px;margin:-8px 0 -8px -12px;flex:0 0 auto;cursor:pointer}
+  .imp-nome{height:40px;font-size:.88rem;padding:0 10px}
+  .btn:active:not(:disabled){transform:scale(.97)}
+  .undo-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;z-index:16;display:flex;align-items:center;gap:12px;max-width:calc(100% - 32px);background:var(--ink);color:#fff;border-radius:12px;padding:8px 8px 8px 16px;box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:.88rem}
+  .undo-bar .btn{background:#fff;color:var(--ink);border-color:#fff}
+  @media(max-width:560px){ .undo-bar{left:16px;right:16px;transform:none;bottom:84px;justify-content:space-between} }
+  @media(max-width:560px){ .com-seg .chip{min-height:40px} }
+  .prog{height:10px;border-radius:999px;background:rgba(142,44,176,.12);overflow:hidden}
+  .prog>i{display:block;height:100%;background:var(--plum);border-radius:999px;transition:width .3s}
+  .com-prox{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px 16px}
+  .com-env{min-height:48px;padding:0 20px;font-size:.95rem;justify-content:center;text-decoration:none}
+  @media(max-width:560px){ .com-prox .com-env{width:100%;display:flex} }
   /* alerts balloon */
   .bell-badge{position:absolute;top:-5px;right:-5px;background:var(--danger);color:#fff;font-size:.62rem;font-weight:700;min-width:16px;height:16px;border-radius:999px;display:grid;place-items:center;padding:0 3px}
   .pop{position:absolute;right:0;top:46px;width:310px;max-height:66vh;overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:.8rem;box-shadow:0 18px 50px rgba(46,43,49,.25);z-index:30}
@@ -544,7 +565,7 @@ const html = htm.bind(createElement);
 const SUPABASE_URL = 'https://emyjzjadmxgbtmxnzazu.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVteWp6amFkbXhnYnRteG56YXp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxNTc4MzAsImV4cCI6MjA5NzczMzgzMH0.czJkQRNmGeWCt2fGiIxxssG0b9a7HEx2sDVLycaHVkI';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { db:{ schema:'atelie' } });
-window.APP_VERSION = '1.46.0'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
+window.APP_VERSION = '1.47.0'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
 
 /* ---------- PWA: instalável no desktop + auto-atualização ao abrir (§14.2) ----------
    Manifest gerado em runtime (Blob) para não criar 3º arquivo e manter white-label:
@@ -943,6 +964,7 @@ const I = {
   eye:'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   eyeOff:'M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24M1 1l22 22',
   grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  megafone:'M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1ZM16.5 8.5a5 5 0 0 1 0 7M19.5 5.5a9 9 0 0 1 0 13',
 };
 const Ic = ({d,cls,style}) => html`<svg class=${cls} style=${style} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d=${d}/></svg>`;
 /* Ícone OFICIAL do WhatsApp (glifo de marca): balão + fone, PREENCHIDO (fill), não
@@ -1340,6 +1362,7 @@ const NAV = [
   {g:'Crescimento'},
   {p:'/recuperacao', l:'Recuperação', i:I.refresh, roles:['owner','gestor','atendente'], d:'Reative clientes parados'},
   {p:'/alavancagem', l:'Alavancagem', i:I.rocket, roles:['owner','gestor','atendente'], d:'Ofertas para vender mais'},
+  {p:'/comunicados', l:'Comunicados', i:I.megafone, roles:['owner','gestor','atendente'], d:'Um aviso para várias clientes pelo WhatsApp'},
   {g:'Ateliê'},
   {p:'/novidades', l:'Novidades', i:I.spark, d:'O que há de novo no sistema'},
   {p:'/equipe', l:'Equipe', i:I.users, roles:['owner','gestor'], d:'Quem trabalha no ateliê e o que cada pessoa vê'},
@@ -2846,6 +2869,7 @@ function ContaPanel({profile,role}){
   </div>`;
 }
 function AteliePanel({tenant,role}){
+  const {settings}=useApp();
   const canEdit = role==='owner'||role==='gestor';
   const [nome,setNome]=useState(tenant?.nome||'');
   const [st,setSt]=useState(null),[busy,setBusy]=useState(false);
@@ -2853,10 +2877,10 @@ function AteliePanel({tenant,role}){
   const set=(k,v)=>setSt(x=>({...x,[k]:v}));
   async function save(){ setBusy(true);
     const r1=await db.from('tenants').update({nome:nome.trim()}).eq('id',tenant.id);
-    const r2=await db.from('tenant_settings').upsert({tenant_id:tenant.id,subtitulo:st.subtitulo||null,telefone:st.telefone||null,whatsapp:st.whatsapp||null,email:st.email||null,cnpj:st.cnpj||null});
+    const r2=await db.from('tenant_settings').upsert({tenant_id:tenant.id,subtitulo:st.subtitulo||null,telefone:st.telefone||null,whatsapp:st.whatsapp||null,email:st.email||null,cnpj:st.cnpj||null,endereco:(st.endereco||'').trim()||null});
     setBusy(false);
     if(r1.error||r2.error){ toast('Erro: '+((r1.error||r2.error).message),'err'); return; }
-    tenant.nome=nome.trim(); toast('Dados do ateliê salvos.','ok');
+    tenant.nome=nome.trim(); if(settings) settings.endereco=(st.endereco||'').trim()||null; toast('Dados do ateliê salvos.','ok');
   }
   if(!st) return html`<div class="glass panel"><h3>Ateliê</h3><div class="hint">Carregando…</div></div>`;
   return html`<div class="glass panel"><h3>Ateliê</h3><p class="desc">Informações do seu ateliê (aparecem no sistema e nas impressões).</p>
@@ -2866,6 +2890,7 @@ function AteliePanel({tenant,role}){
       <div><label>WhatsApp</label><input value=${st.whatsapp||''} disabled=${!canEdit} onInput=${e=>set('whatsapp',maskPhone(e.target.value))}/></div></div>
     <div class="f2"><div><label>E-mail</label><input value=${st.email||''} disabled=${!canEdit} onInput=${e=>set('email',e.target.value)}/></div>
       <div><label>CNPJ (opcional)</label><input value=${st.cnpj||''} disabled=${!canEdit} onInput=${e=>set('cnpj',e.target.value)}/></div></div>
+    <label for="at-end">Endereço do ateliê</label><input id="at-end" value=${st.endereco||''} disabled=${!canEdit} onInput=${e=>set('endereco',e.target.value)} placeholder="Rua, número, bairro — cidade"/>
     ${canEdit? html`<div style=${{marginTop:'10px'}}><button class="btn pri" disabled=${busy} onClick=${save}>${busy?'Salvando…':'Salvar dados do ateliê'}</button></div>`
       : html`<div class="notice" style=${{marginTop:'10px'}}>Somente a administradora pode editar estes dados.</div>`}
   </div>`;
@@ -3049,6 +3074,520 @@ function Alavancagem(){
 }
 
 /* ========== NOVIDADES / CONTROLE DE VERSÃO ========== */
+/* ========== COMUNICADOS (v1.47) ==========
+   Um aviso para vários clientes pelo WhatsApp (mudança de endereço, férias, recesso): a dona
+   escreve a mensagem, marca quem recebe e envia um toque por cliente (wa.me com o texto pronto,
+   sem API paga). comunicados + comunicado_destinos (enviado_em = registro do toque, para retomar
+   outro dia sem repetir). Importa contatos do celular (.vcf/.csv) com checagem de duplicado
+   (DDD + 8 últimos dígitos, pega celular com e sem o 9) e baixa os destinos em .vcf para quem
+   prefere a lista de transmissão do próprio WhatsApp. LGPD (§7): só entra quem tem WhatsApp e
+   não recusou mensagem (optin_whatsapp≠false). */
+const telBR = (raw, ddd) => { const s=String(raw||'').trim(); let d=onlyDigits(s).replace(/^0+/,'');
+  if(s.startsWith('+') && !d.startsWith('55')) return null;                       /* número de outro país */
+  if(d.startsWith('55') && (d.length===12||d.length===13)) d=d.slice(2);
+  else if(d.length===12||d.length===13) d=d.slice(2);                             /* código de operadora (0xx21…) */
+  if((d.length===8||d.length===9) && ddd) d=ddd+d;
+  if(d.length===10 && /[6-9]/.test(d[2])) d=d.slice(0,2)+'9'+d.slice(2);         /* celular antigo sem o 9 */
+  return (d.length===10||d.length===11) ? d : null; };
+const chaveTel = d => d ? d.slice(0,2)+d.slice(-8) : '';
+const primeiroNome = n => String(n||'').trim().split(/\s+/)[0]||'';
+const textoPara = (msg,c) => String(msg||'').replace(/\{nome\}/gi, primeiroNome(c&&c.nome));
+const waCom = (c,msg,ddd) => { const t=telBR(c&&c.whatsapp,ddd); return t? 'https://wa.me/55'+t+'?text='+encodeURIComponent(textoPara(msg,c)) : null; };
+const listaNomes = ns => ns.length<2 ? (ns[0]||'') : ns.slice(0,-1).join(', ')+' e '+ns[ns.length-1];
+const podeReceber = (c,ddd) => !!telBR(c.whatsapp,ddd) && c.optin_whatsapp!==false;
+/* PostgREST entrega no máximo 1000 linhas por pedido: busca em páginas até acabar. */
+async function todasAsLinhas(montar, contexto){ const out=[]; for(let i=0;;i+=1000){
+  const r=await montar().range(i,i+999); const rows=qd(r,contexto); if(!rows) return null; out.push(...rows); if(rows.length<1000) return out; } }
+function decQP(s){ const b=[]; for(let i=0;i<s.length;i++){ if(s[i]==='='&&/^[0-9A-Fa-f]{2}$/.test(s.substr(i+1,2))){ b.push(parseInt(s.substr(i+1,2),16)); i+=2; } else b.push(s.charCodeAt(i)&255); }
+  try{ return new TextDecoder('utf-8').decode(new Uint8Array(b)); }catch(_){ return s; } }
+const desescVcf = s => String(s||'').replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1');
+function lerVCF(txt){
+  const L=String(txt).replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'').split('\n'); const out=[]; let cur=null;
+  for(let i=0;i<L.length;i++){ let ln=L[i];
+    if(/QUOTED-PRINTABLE/i.test(ln)) while(ln.endsWith('=') && i+1<L.length) ln=ln.slice(0,-1)+L[++i];
+    const up=ln.trim().toUpperCase();
+    if(up==='BEGIN:VCARD'){ cur={fn:'',n:'',tels:[]}; continue; }
+    if(up==='END:VCARD'){ if(cur) out.push(cur); cur=null; continue; }
+    if(!cur) continue;
+    const k=ln.indexOf(':'); if(k<0) continue;
+    const head=ln.slice(0,k), v0=ln.slice(k+1), prop=head.split(';')[0].replace(/^item\d+\./i,'').toUpperCase();
+    const v=/QUOTED-PRINTABLE/i.test(head)?decQP(v0):v0;
+    if(prop==='FN') cur.fn=desescVcf(v).trim();
+    else if(prop==='N'){ const p=v.split(';').map(desescVcf); cur.n=[p[1],p[2],p[0]].filter(x=>x&&x.trim()).join(' ').trim(); }
+    else if(prop==='TEL') cur.tels.push({v:v.replace(/^tel:/i,''), cel:/CELL|MOBILE|IPHONE|WHATSAPP/i.test(head)});
+  }
+  return out.map(c=>({nome:c.fn||c.n, tels:c.tels}));
+}
+function lerCSV(txt){
+  const t=String(txt).replace(/^﻿/,''); const l0=t.split('\n')[0]||'';
+  const sep=l0.split(';').length>l0.split(',').length?';':',';
+  const rows=[]; let row=[],f='',q=false;
+  for(let i=0;i<t.length;i++){ const ch=t[i];
+    if(q){ if(ch==='"'){ if(t[i+1]==='"'){ f+='"'; i++; } else q=false; } else f+=ch; }
+    else if(ch==='"') q=true;
+    else if(ch===sep){ row.push(f); f=''; }
+    else if(ch==='\n'||ch==='\r'){ if(ch==='\r'&&t[i+1]==='\n') i++; row.push(f); rows.push(row); row=[]; f=''; }
+    else f+=ch; }
+  if(f||row.length){ row.push(f); rows.push(row); }
+  if(rows.length<2) return [];
+  const h=rows[0].map(x=>x.trim().toLowerCase());
+  const iNome=h.findIndex(x=>/^(nome|name|nome completo|full name|display name)$/.test(x));
+  const iPri=h.findIndex(x=>/^(first name|given name|primeiro nome)$/.test(x)), iUlt=h.findIndex(x=>/^(last name|family name|sobrenome)$/.test(x));
+  const iTel=h.map((x,i)=>(/(phone|telefone|celular|whats|fone|mobile)/.test(x)&&!/(type|label|tipo)/.test(x))?i:-1).filter(i=>i>=0);
+  return rows.slice(1).filter(r=>r.some(x=>String(x).trim())).map(r=>({
+    nome:(iNome>=0?r[iNome]:[r[iPri],r[iUlt]].filter(Boolean).join(' '))||'',
+    tels:iTel.flatMap(i=>String(r[i]||'').split(':::')).map(v=>({v:v.trim(),cel:true})).filter(x=>x.v) }));
+}
+function baixarVCF(lista, ddd, arquivo){
+  const L=[]; let n=0;
+  lista.forEach(c=>{ const t=telBR(c.whatsapp,ddd); if(!t) return; n++;
+    const nm=String(c.nome||'').replace(/\r?\n/g,' ').replace(/([\\,;])/g,'\\$1');
+    L.push('BEGIN:VCARD','VERSION:3.0','FN:'+nm,'N:;'+nm+';;;','TEL;TYPE=CELL:+55'+t,'END:VCARD'); });
+  if(!n){ toast('Complete o WhatsApp das clientes da lista para baixar os contatos.','err'); return; }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([L.join('\r\n')+'\r\n'],{type:'text/vcard;charset=utf-8'}));
+  a.download=arquivo; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },2000);
+  toast(n+' contato'+(n>1?'s':'')+' no arquivo.','ok');
+}
+const CLI_COLS='id,nome,whatsapp,telefone,optin_whatsapp,created_at';
+/* Modelos prontos (v1.47): o texto se monta com os campos até a dona mexer na mensagem. */
+const oAtelie = at => /ateli/i.test(at||'') ? 'O '+at : 'O ateliê '+(at||'');
+const MODELOS_COM = {
+  endereco:{l:'Mudança de endereço', titulo:'Mudança de endereço', campo:'Endereço novo', ph:'Rua, número, bairro — cidade', falta:'Escreva o endereço novo.', d1:'A partir de (opcional)',
+    txt:(at,a,d1)=>'Olá, {nome}! 🧵\n\n'+oAtelie(at)+' está de endereço novo'+(d1?' a partir de '+fmtDate(d1):'')+':\n📍 '+(a||'[escreva aqui o endereço novo]')
+      +'\n\nO telefone e o WhatsApp continuam os mesmos. Esperamos você no novo espaço!\n\n'+(at||'')},
+  recesso:{l:'Recesso / férias', titulo:'Recesso de fim de ano', d1:'Fechado a partir de', d2:'Volta a atender em',
+    txt:(at,a,d1,d2)=>'Olá, {nome}! 🧵\n\n'+oAtelie(at)+' entra em recesso'+(d1?' a partir de '+fmtDate(d1):'')+(d2?' e volta a atender em '+fmtDate(d2):'')
+      +'.\n\nTem peça para buscar ou um ajuste em mente? Fale com a gente antes dessa data e deixamos tudo pronto para você. Até breve!\n\n'+(at||'')},
+  promocao:{l:'Promoção', titulo:'Promoção', campo:'Qual é a oferta', ph:'Ex.: barra de calça por R$ 25', falta:'Escreva a oferta.', d1:'Válida até (opcional)',
+    txt:(at,a,d1)=>'Olá, {nome}! 🧵\n\nNovidade no '+(at||'ateliê')+': '+(a||'[escreva aqui a oferta]')+(d1?', válida até '+fmtDate(d1):'')
+      +'.\n\nResponda esta mensagem para garantir a sua. Esperamos você!\n\n'+(at||'')},
+  livre:{l:'Mensagem livre', titulo:'', txt:at=>'Olá, {nome}! \n\n\n'+(at||'')},
+};
+
+function Comunicados({id}){
+  const {tenant,tenantId,settings,role}=useApp();
+  const ddd=onlyDigits(settings?.whatsapp||settings?.telefone).slice(0,2);
+  const [clientes,setClientes]=useState(null),[visita,setVisita]=useState({});
+  const carregarClientes=useCallback(async()=>{
+    if(!tenantId){ setClientes([]); return; }
+    const umAno=addDays(todayISO(),-365);
+    const [cli,os]=await Promise.all([
+      todasAsLinhas(()=>db.from('clientes').select(CLI_COLS).eq('tenant_id',tenantId).order('nome',{ascending:true}).order('id',{ascending:true}),'as clientes'),
+      /* só o último ano: é o que o filtro "Atendidas no último ano" usa (menos dado trafegando) */
+      todasAsLinhas(()=>db.from('ordens').select('cliente_id,data_entrada').eq('tenant_id',tenantId).neq('status','cancelado').gte('data_entrada',umAno).order('id',{ascending:true}),'as ordens')]);
+    const v={}; (os||[]).forEach(o=>{ if(o.cliente_id&&o.data_entrada&&(!v[o.cliente_id]||o.data_entrada>v[o.cliente_id])) v[o.cliente_id]=o.data_entrada; });
+    setVisita(v); setClientes(cli||[]);
+  },[tenantId]);
+  useEffect(()=>{ carregarClientes(); },[tenantId]);
+  const juntarClientes=novos=>setClientes(cs=>{ const m=new Map((cs||[]).map(c=>[c.id,c])); novos.forEach(c=>m.set(c.id,c)); return [...m.values()].sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')); });
+  const comum={tenant,tenantId,settings,role,ddd,clientes,visita,juntarClientes};
+  return id ? html`<${ComunicadoFila} id=${id} ...${comum}/>` : html`<${ComunicadosLista} ...${comum}/>`;
+}
+
+function ComunicadosLista({tenant,tenantId,settings,role}){
+  const [rows,setRows]=useState(null),[novo,setNovo]=useState(false),[del,setDel]=useState(null),[mais,setMais]=useState(false);
+  const carregar=useCallback(async()=>{
+    if(!tenantId){ setRows([]); return; }
+    const cs=qd(await db.from('comunicados').select('id,titulo,mensagem,criado_em').eq('tenant_id',tenantId).order('criado_em',{ascending:false}).limit(51),'os comunicados');
+    if(!cs){ setRows([]); return; }
+    setMais(cs.length>50); cs.splice(50);
+    const ds=cs.length? await todasAsLinhas(()=>db.from('comunicado_destinos').select('comunicado_id,enviado_em').eq('tenant_id',tenantId).in('comunicado_id',cs.map(c=>c.id)).order('id',{ascending:true}),'os envios') : [];
+    const cont={}; (ds||[]).forEach(d=>{ const k=cont[d.comunicado_id]||(cont[d.comunicado_id]={n:0,env:0}); k.n++; if(d.enviado_em) k.env++; });
+    setRows(cs.map(c=>({...c, ...(cont[c.id]||{n:0,env:0})})));
+  },[tenantId]);
+  useEffect(()=>{ carregar(); },[tenantId]);
+  return html`<${Shell} title="Comunicados">
+    <div class="hint">Um aviso para uma ou várias clientes de uma vez: escreva a mensagem, marque quem recebe e envie pelo WhatsApp com um toque por cliente. O sistema guarda quem já recebeu, então dá para continuar outro dia.</div>
+    <div class="bar"><span></span><button class="btn pri" onClick=${()=>setNovo(true)}><${Ic} d=${I.plus}/>Novo comunicado</button></div>
+    <div class="glass panel">
+      ${!rows? html`<div class="hint">Carregando…</div>`
+        : rows.length===0? html`<${Empty} icon=${I.megafone} title="Seu primeiro comunicado">Mudança de endereço, recesso, promoção ou uma novidade do ateliê: crie em <b>Novo comunicado</b>.</${Empty}>`
+        : html`<div class="tblwrap"><table class="tbl tbl-cards"><thead><tr><th>Comunicado</th><th>Criado em</th><th>Envio</th><th class="r">Ações</th></tr></thead>
+          <tbody>${rows.map(c=>html`<tr key=${c.id} class="click" onClick=${()=>go('/comunicados/'+c.id)}>
+            <td class="b" data-label="Comunicado">${c.titulo}</td>
+            <td data-label="Criado em">${fmtDateTime(c.criado_em)}</td>
+            <td data-label="Envio"><span><b>${c.env} de ${c.n}</b> enviados${c.n>0&&c.env===c.n?html` <span class="badge" style=${{color:'var(--ok)',background:'rgba(63,125,82,.14)'}}>concluído</span>`:''}</span></td>
+            <td class="r" data-label="Ações" onClick=${e=>e.stopPropagation()}>
+              <button class="btn sm" onClick=${()=>go('/comunicados/'+c.id)}>Abrir</button>
+              <button class="btn sm ghost" title="Excluir comunicado" aria-label=${'Excluir '+c.titulo} onClick=${()=>setDel(c)}><${Ic} d=${I.trash}/></button>
+            </td></tr>`)}</tbody></table></div>`}
+      ${mais&&html`<div class="hint" style=${{marginTop:'10px'}}>Mostrando os 50 comunicados mais recentes.</div>`}
+    </div>
+    ${novo&&html`<${ComunicadoForm} tenant=${tenant} tenantId=${tenantId} settings=${settings} role=${role} onClose=${()=>setNovo(false)} onSaved=${c=>{ setNovo(false); go('/comunicados/'+c.id); }}/>`}
+    ${del&&html`<${Confirm} danger text=${'Excluir o comunicado "'+del.titulo+'"? A lista de quem recebeu sai junto. As clientes continuam cadastradas.'} onClose=${()=>setDel(null)}
+      onYes=${async()=>{ const {error}=await db.from('comunicados').delete().eq('id',del.id); if(error) toast('Erro: '+error.message,'err'); else { toast('Comunicado excluído.','ok'); carregar(); } }}/>`}
+  </${Shell}>`;
+}
+
+function ComunicadoForm({row,tenant,tenantId,settings,role,onClose,onSaved}){
+  const nomeAt=tenant?.nome||'';
+  const [modelo,setModelo]=useState(row?'livre':'endereco');
+  const [a,setA]=useState(''),[d1,setD1]=useState(''),[d2,setD2]=useState(''),[salvarEnd,setSalvarEnd]=useState(false);
+  const M=MODELOS_COM[modelo];
+  const [titulo,setTitulo]=useState(row?.titulo||MODELOS_COM.endereco.titulo);
+  const [msg,setMsg]=useState(row?.mensagem||MODELOS_COM.endereco.txt(nomeAt,'',''));
+  const [mexeu,setMexeu]=useState(!!row),[busy,setBusy]=useState(false),[err,setErr]=useState({});
+  const podeEnd=role==='owner'||role==='gestor';
+  /* Campos × mensagem. Sem edição manual, o modelo se remonta a cada tecla. Com a mensagem já
+     editada, NADA é trocado tecla a tecla: o texto só muda ao sair do campo, trocando a 1ª
+     ocorrência do valor inteiro que estava no campo ao entrar (mín. 4 letras). Quando a troca
+     não é segura, aparece um aviso — e salvar continua bloqueado se o texto divergir do campo. */
+  const foco=useRef('');
+  const [avisoTxt,setAvisoTxt]=useState(''),[pendModelo,setPendModelo]=useState(null);
+  function mudaA(v){ setA(v); setErr({}); if(!mexeu) setMsg(M.txt(nomeAt,v.trim(),d1,d2)); }
+  function saiA(){ if(!mexeu) return; const ant=foco.current.trim(), nov=a.trim(); if(ant===nov) return;
+    const marcador=/\[escreva aqui[^\]]*\]/i;
+    if(ant.length>=4&&nov&&msg.includes(ant)){ setMsg(msg.replace(ant,()=>nov)); setAvisoTxt(''); }
+    else if(nov&&marcador.test(msg)){ setMsg(msg.replace(marcador,()=>nov)); setAvisoTxt(''); }
+    else if(nov&&!msg.includes(nov)) setAvisoTxt('Confira a mensagem: escreva "'+nov+'" no texto.'); }
+  function mudaD(qual,v){ const ant=qual===1?d1:d2; if(qual===1) setD1(v); else setD2(v); setErr({});
+    if(!mexeu){ setMsg(qual===1?M.txt(nomeAt,a.trim(),v,d2):M.txt(nomeAt,a.trim(),d1,v)); return; }
+    const fa=ant&&fmtDate(ant), fv=v&&fmtDate(v);
+    if(fa&&fv&&msg.includes(fa)){ setMsg(msg.replace(fa,()=>fv)); setAvisoTxt(''); }
+    else if(fa&&!fv&&msg.includes(fa)) setAvisoTxt('A data '+fa+' continua na mensagem. Apague no texto se ela mudou.');
+    else if(fv&&!msg.includes(fv)) setAvisoTxt('Escreva a data '+fv+' no texto da mensagem.'); }
+  function aplicarModelo(m){ setModelo(m); setMexeu(false); setErr({}); setAvisoTxt(''); setA(''); setD1(''); setD2('');
+    setTitulo(MODELOS_COM[m].titulo); setMsg(MODELOS_COM[m].txt(nomeAt,'','','')); }
+  function trocarModelo(m){ if(m===modelo) return; if(mexeu){ setPendModelo(m); return; } aplicarModelo(m); }
+  async function salvar(){
+    const e={}; if(!titulo.trim()) e.titulo='Dê um nome ao comunicado.'; else if(titulo.trim().length>120) e.titulo='Use até 120 letras.';
+    if(!msg.trim()) e.msg='Escreva a mensagem.'; else if(msg.trim().length>2000) e.msg='Use até 2.000 letras.';
+    if(!row&&M.campo&&!a.trim()) e.a=M.falta;
+    else if(!row&&M.campo&&!msg.includes(a.trim())) e.msg='A mensagem está diferente do campo "'+M.campo+'". Confira o texto antes de salvar.';
+    if(!row&&!e.msg){ const falta=[[d1,M.d1],[d2,M.d2]].find(([v,l])=>v&&l&&!msg.includes(fmtDate(v)));
+      if(falta) e.msg='A data '+fmtDate(falta[0])+' ('+falta[1].replace(' (opcional)','')+') ficou fora da mensagem. Escreva a data no texto ou limpe o campo.'; }
+    if(/\[escreva aqui/i.test(msg)) e.msg='Troque o trecho entre colchetes pelo texto certo.';
+    setErr(e); if(Object.keys(e).length) return;
+    setBusy(true);
+    const r = row ? await db.from('comunicados').update({titulo:titulo.trim(),mensagem:msg.trim()}).eq('id',row.id).select('id,titulo,mensagem,criado_em').single()
+                  : await db.from('comunicados').insert({tenant_id:tenantId,titulo:titulo.trim(),mensagem:msg.trim()}).select('id,titulo,mensagem,criado_em').single();
+    if(r.error){ setBusy(false); toast('Erro: '+r.error.message,'err'); return; }
+    if(!row&&modelo==='endereco'&&salvarEnd&&podeEnd){
+      const r2=await db.from('tenant_settings').upsert({tenant_id:tenantId,endereco:a.trim()});
+      if(r2.error) toast('Comunicado salvo. O endereço do ateliê segue o antigo: '+r2.error.message,'err');
+      else { if(settings) settings.endereco=a.trim(); toast('Endereço do ateliê atualizado.','ok'); }
+    }
+    setBusy(false); toast(row?'Mensagem atualizada.':'Comunicado criado. Agora marque quem recebe.','ok'); onSaved(r.data);
+  }
+  const exemplo=textoPara(msg,{nome:'Maria Souza'});
+  return html`<${Modal} fixo wide title=${row?'Editar mensagem':'Novo comunicado'} onClose=${onClose} footer=${html`<${Fragment}>
+    <button class="btn" onClick=${onClose}>Cancelar</button>
+    <button class="btn pri" disabled=${busy} onClick=${salvar}>${busy?'Salvando…':(row?'Salvar mensagem':'Criar e escolher clientes')}</button></${Fragment}>`}>
+    ${!row&&html`<label>Tipo de aviso</label><div class="seg com-seg">
+      ${Object.entries(MODELOS_COM).map(([k,m])=>html`<button key=${k} type="button" class=${'chip'+(modelo===k?' on':'')} aria-pressed=${modelo===k} onClick=${()=>trocarModelo(k)}>${m.l}</button>`)}</div>`}
+    ${!row&&(M.campo||M.d1)&&html`<${Fragment}>
+      ${M.campo&&html`<label for="com-a">${M.campo}</label><input id="com-a" value=${a} onFocus=${()=>{ foco.current=a; }} onInput=${e=>mudaA(e.target.value)} onBlur=${saiA} placeholder=${M.ph}/>
+        ${err.a&&html`<div class="ferr">${err.a}</div>`}`}
+      <div class="f2">${M.d1&&html`<div><label for="com-d1">${M.d1}</label><input id="com-d1" type="date" value=${d1} onInput=${e=>mudaD(1,e.target.value)}/></div>`}
+        ${M.d2&&html`<div><label for="com-d2">${M.d2}</label><input id="com-d2" type="date" value=${d2} onInput=${e=>mudaD(2,e.target.value)}/></div>`}</div>
+      ${avisoTxt&&html`<div class="notice" role="status" style=${{marginTop:'10px'}}>${avisoTxt}</div>`}
+      ${modelo==='endereco'&&podeEnd&&html`<label class="chk" style=${{fontWeight:500,marginTop:'10px'}}><input type="checkbox" checked=${salvarEnd} onChange=${e=>setSalvarEnd(e.target.checked)}/>
+        <span>Já usar este endereço no sistema (cupom e impressões). Se a mudança é mais para frente, deixe para depois em Configurações → Ateliê.</span></label>`}
+    </${Fragment}>`}
+    <label for="com-tit">Nome do comunicado</label><input id="com-tit" value=${titulo} onInput=${e=>{ setTitulo(e.target.value); setErr({}); }} placeholder="Ex.: Recesso de fim de ano"/>
+    ${err.titulo&&html`<div class="ferr">${err.titulo}</div>`}
+    <label for="com-msg">Mensagem</label><textarea id="com-msg" rows="9" value=${msg} onInput=${e=>{ setMexeu(true); setMsg(e.target.value); setErr({}); setAvisoTxt(''); }}/>
+    ${err.msg&&html`<div class="ferr">${err.msg}</div>`}
+    <div class="muted" style=${{fontSize:'.78rem',marginTop:'6px'}}>Onde estiver <b>{nome}</b>, entra o primeiro nome de cada cliente. O texto é todo seu: pode mudar à vontade.</div>
+    <div class="msg-preview" style=${{marginTop:'12px'}}>
+      <div class="muted" style=${{fontSize:'.72rem',textTransform:'uppercase',letterSpacing:'.04em',marginBottom:'4px'}}>Como a Maria Souza vai receber</div>
+      <div style=${{fontSize:'.9rem',lineHeight:1.45,whiteSpace:'pre-wrap'}}>${exemplo}</div>
+    </div>
+    ${pendModelo&&html`<${Confirm} text=${'Trocar para "'+MODELOS_COM[pendModelo].l+'" recomeça a mensagem com o texto pronto. O que você escreveu sai.'} onClose=${()=>setPendModelo(null)} onYes=${()=>aplicarModelo(pendModelo)}/>`}
+  </${Modal}>`;
+}
+
+/* Motivo de quem fica fora (texto afirmativo, mostrado no seletor, na importação e na fila). */
+const motivoFora = (c,ddd) => !telBR(c&&c.whatsapp,ddd) ? 'está com o WhatsApp a completar no cadastro' : (c&&c.optin_whatsapp===false ? 'pediu para ficar fora das mensagens' : '');
+
+function ComunicadoFila({id,tenant,tenantId,settings,role,ddd,clientes,visita,juntarClientes}){
+  const podeCad=podeEditar(role,'clientes');
+  const [com,setCom]=useState(null),[dest,setDest]=useState(null),[aba,setAba]=useState('fila');
+  const [escolher,setEscolher]=useState(false),[editar,setEditar]=useState(false),[vcfInfo,setVcfInfo]=useState(false);
+  const [ocup,setOcup]=useState(()=>new Set()),[pulados,setPulados]=useState([]),[tirados,setTirados]=useState([]);
+  const jaAbriu=useRef(false), travaEnvio=useRef(0);
+  const carregar=useCallback(async()=>{
+    const c=qd(await db.from('comunicados').select('id,titulo,mensagem,criado_em').eq('id',id).eq('tenant_id',tenantId).maybeSingle(),'o comunicado');
+    if(!c){ setCom(false); return; }
+    const ds=await todasAsLinhas(()=>db.from('comunicado_destinos').select('id,cliente_id,enviado_em,criado_em').eq('tenant_id',tenantId).eq('comunicado_id',id).order('criado_em',{ascending:true}).order('id',{ascending:true}),'a lista de envio');
+    setCom(c); setDest(ds||[]);
+    if(!jaAbriu.current && (ds||[]).length===0){ jaAbriu.current=true; setEscolher(true); }
+  },[id,tenantId]);
+  useEffect(()=>{ carregar(); },[id,tenantId]);
+  const porId=useMemo(()=>{ const m={}; (clientes||[]).forEach(c=>{ m[c.id]=c; }); return m; },[clientes]);
+  const linhas=useMemo(()=>(dest||[]).map(d=>({...d, c:porId[d.cliente_id]})).filter(d=>d.c),[dest,porId]);
+  const linkDe=c=>podeReceber(c,ddd)?waCom(c,com&&com.mensagem,ddd):null;
+  /* Fila: quem pode receber primeiro (os "pulados" vão para o fim); quem está com pendência fica por último. */
+  const pend=linhas.filter(d=>!d.enviado_em);
+  const ordemPulo=d=>{ const k=pulados.indexOf(d.id); return k<0?-1:k; };
+  const fila=[...pend.filter(d=>podeReceber(d.c,ddd)).sort((x,y)=>ordemPulo(x)-ordemPulo(y)), ...pend.filter(d=>!podeReceber(d.c,ddd))];
+  const enviados=linhas.filter(d=>d.enviado_em).sort((a,b)=>String(b.enviado_em).localeCompare(String(a.enviado_em)));
+  const prox=fila[0]&&podeReceber(fila[0].c,ddd)?fila[0]:null, travadas=fila.filter(d=>!podeReceber(d.c,ddd)).length;
+  const comOcup=async(d,fn)=>{ if(ocup.has(d.id)) return; setOcup(s=>new Set(s).add(d.id)); try{ await fn(); } finally { setOcup(s=>{ const n=new Set(s); n.delete(d.id); return n; }); } };
+  function enviar(e,d){
+    /* trava curta: o 2º toque rápido cairia no botão da próxima cliente */
+    if(Date.now()-travaEnvio.current<700){ e.preventDefault(); return; }
+    travaEnvio.current=Date.now(); marcar(d);
+  }
+  async function marcar(d){
+    const agora=new Date().toISOString();
+    setDest(ds=>ds.map(x=>x.id===d.id?{...x,enviado_em:agora}:x));
+    const {error}=await db.from('comunicado_destinos').update({enviado_em:agora}).eq('id',d.id);
+    if(error){ toast('O envio para '+primeiroNome(d.c.nome)+' abriu no WhatsApp, mas ficou fora do registro: '+error.message,'err'); setDest(ds=>ds.map(x=>x.id===d.id?{...x,enviado_em:null}:x)); }
+  }
+  const voltarParaFila=d=>comOcup(d,async()=>{
+    setDest(ds=>ds.map(x=>x.id===d.id?{...x,enviado_em:null}:x));
+    const {error}=await db.from('comunicado_destinos').update({enviado_em:null}).eq('id',d.id);
+    if(error){ toast('Erro: '+error.message,'err'); setDest(ds=>ds.map(x=>x.id===d.id?{...x,enviado_em:d.enviado_em}:x)); }
+  });
+  const tirar=d=>comOcup(d,async()=>{
+    setDest(ds=>ds.filter(x=>x.id!==d.id));
+    const {error}=await db.from('comunicado_destinos').delete().eq('id',d.id);
+    if(error){ toast('Erro: '+error.message,'err'); setDest(ds=>[...ds,d]); return; }
+    setTirados(ts=>[...ts,d]);
+  });
+  /* Desfazer cobre todas as que saíram nos últimos 8 s (cada nova saída renova o prazo). Só sai da
+     lista quem está na fila, então quem volta volta para a fila (enviado_em nulo). */
+  async function desfazerTirar(){ const lista=tirados; if(!lista.length) return; setTirados([]);
+    const {data,error}=await db.from('comunicado_destinos').insert(lista.map(d=>({tenant_id:tenantId,comunicado_id:id,cliente_id:d.cliente_id}))).select('id,cliente_id,enviado_em,criado_em');
+    if(error){ toast('Erro: '+error.message,'err'); return; }
+    setDest(ds=>[...ds,...(data||[])]); toast(listaNomes(lista.map(d=>primeiroNome(d.c.nome)))+(lista.length>1?' voltaram':' voltou')+' para a lista.','ok'); }
+  useEffect(()=>{ if(!tirados.length) return; const t=setTimeout(()=>setTirados([]),8000); return ()=>clearTimeout(t); },[tirados]);
+  const pular=d=>setPulados(p=>[...p.filter(x=>x!==d.id),d.id]);
+  async function adicionar(ids){
+    const ja=new Set((dest||[]).map(d=>d.cliente_id));
+    const novos=ids.filter(x=>!ja.has(x)&&porId[x]&&podeReceber(porId[x],ddd));
+    if(!novos.length){ setEscolher(false); return; }
+    for(let i=0;i<novos.length;i+=500){
+      const {error}=await db.from('comunicado_destinos').insert(novos.slice(i,i+500).map(cid=>({tenant_id:tenantId,comunicado_id:id,cliente_id:cid})));
+      if(error){ toast('Erro ao montar a lista: '+error.message,'err'); await carregar(); return; }
+    }
+    toast(novos.length+' cliente'+(novos.length>1?'s':'')+' na lista.','ok'); setEscolher(false); await carregar();
+  }
+  if(com===false) return html`<${Shell} title="Comunicado"><div class="glass panel"><${Empty} icon=${I.megafone} title="Comunicado fora da lista">Ele pode ter sido excluído. <a href="#/comunicados">Ver comunicados</a></${Empty}></div></${Shell}>`;
+  if(!com||!dest||!clientes) return html`<${Shell} title="Comunicado"><div class="glass panel"><div class="hint">Carregando…</div></div></${Shell}>`;
+  const total=linhas.length, feitos=enviados.length, pct=total?Math.round(feitos*100/total):0;
+  const LIM=600;
+  const linhaCli=(d,acao)=>html`<div class="pick-row" key=${d.id} style=${{cursor:'default'}}>
+    <span class="nm">${d.c.nome}<small>${!d.enviado_em&&motivoFora(d.c,ddd)?motivoFora(d.c,ddd):(d.c.whatsapp||'')}${d.enviado_em?' · enviado em '+new Date(d.enviado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):''}</small></span>${acao}</div>`;
+  return html`<${Shell} title=${com.titulo}>
+    <div class="bar">
+      <button class="btn ghost" onClick=${()=>go('/comunicados')}><${Ic} d=${I.back}/>Comunicados</button>
+      <div style=${{display:'flex',gap:'8px',flexWrap:'wrap'}}>
+        <button class="btn" onClick=${()=>setEditar(true)}><${Ic} d=${I.edit}/>Editar mensagem</button>
+        <button class="btn" onClick=${()=>setEscolher(true)}><${Ic} d=${I.plus}/>Adicionar clientes</button>
+        <button class="btn" disabled=${!total} onClick=${()=>setVcfInfo(true)}><${Ic} d=${I.users}/>Baixar contatos</button>
+      </div>
+    </div>
+    ${tirados.length>0&&!escolher&&!editar&&!vcfInfo&&html`<div class="undo-bar" role="status">
+      <span>${listaNomes(tirados.map(d=>primeiroNome(d.c.nome)))} ${tirados.length>1?'saíram':'saiu'} da lista.</span><button class="btn sm" onClick=${desfazerTirar}>Desfazer</button></div>`}
+    <div class="glass panel">
+      <div style=${{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:'10px',flexWrap:'wrap'}}>
+        <h3 style=${{margin:0}}>${feitos} de ${total} enviados</h3><span class="muted" style=${{fontSize:'.82rem'}}>${fila.length} na fila</span></div>
+      <div class="prog" style=${{margin:'10px 0 14px'}} role="progressbar" aria-valuemin="0" aria-valuemax=${total} aria-valuenow=${feitos} aria-label="Progresso do envio"><i style=${{width:pct+'%'}}/></div>
+      ${total===0? html`<${Empty} icon=${I.users} title="Lista pronta para montar">Toque em <b>Adicionar clientes</b> para marcar quem recebe.</${Empty}>`
+        : prox? html`<div class="com-prox">
+            <div class="muted" style=${{fontSize:'.72rem',textTransform:'uppercase',letterSpacing:'.04em'}}>Próxima</div>
+            <div class="b" style=${{fontSize:'1.05rem',margin:'2px 0'}}>${prox.c.nome}</div>
+            <div class="muted" style=${{fontSize:'.82rem',marginBottom:'10px'}}>${prox.c.whatsapp}</div>
+            <a class="btn wa com-env" target="_blank" rel="noopener" href=${linkDe(prox.c)} onClick=${e=>enviar(e,prox)}><${IcWA}/>Enviar para ${primeiroNome(prox.c.nome)}</a>
+            <div style=${{display:'flex',gap:'8px',marginTop:'8px',flexWrap:'wrap'}}>
+              <button class="btn sm" disabled=${fila.filter(d=>podeReceber(d.c,ddd)).length<2} onClick=${()=>pular(prox)}>Deixar para depois</button>
+              <button class="btn sm" disabled=${ocup.has(prox.id)} onClick=${()=>tirar(prox)}>Tirar da lista</button></div>
+            <div class="muted" style=${{fontSize:'.78rem',marginTop:'8px'}}>O WhatsApp abre com a mensagem pronta: toque em enviar e volte aqui. A próxima cliente já aparece.</div>
+          </div>`
+        : fila.length? html`<div class="notice">${travadas>1?'Faltam':'Falta'} ${travadas} cliente${travadas>1?'s':''} com pendência no cadastro (veja a lista abaixo). Complete o WhatsApp em Clientes ou tire da lista.</div>`
+        : html`<div class="notice" style=${{borderColor:'rgba(63,125,82,.35)'}}>Tudo enviado. ${total} cliente${total>1?'s':''} receberam o comunicado.</div>`}
+    </div>
+    <div class="glass panel" style=${{marginTop:'16px'}}>
+      <div class="seg com-seg" style=${{marginBottom:'10px'}}>
+        <button class=${'chip'+(aba==='fila'?' on':'')} aria-pressed=${aba==='fila'} onClick=${()=>setAba('fila')}>Na fila (${fila.length})</button>
+        <button class=${'chip'+(aba==='env'?' on':'')} aria-pressed=${aba==='env'} onClick=${()=>setAba('env')}>Enviados (${feitos})</button>
+        <button class=${'chip'+(aba==='msg'?' on':'')} aria-pressed=${aba==='msg'} onClick=${()=>setAba('msg')}>Mensagem</button>
+      </div>
+      ${aba==='msg'? html`<div class="msg-preview"><div style=${{fontSize:'.9rem',lineHeight:1.45,whiteSpace:'pre-wrap'}}>${com.mensagem}</div></div>`
+        : aba==='fila'? (fila.length? html`<div class="pick-list">${fila.slice(0,LIM).map(d=>linhaCli(d, html`<span style=${{display:'flex',gap:'6px'}}>
+              ${linkDe(d.c)&&html`<a class="btn sm wa" target="_blank" rel="noopener" title=${'Enviar para '+d.c.nome} aria-label=${'Enviar para '+d.c.nome} href=${linkDe(d.c)} onClick=${e=>enviar(e,d)}><${IcWA}/></a>`}
+              <button class="btn sm ghost" title="Tirar da lista" aria-label=${'Tirar '+d.c.nome+' da lista'} disabled=${ocup.has(d.id)} onClick=${()=>tirar(d)}>×</button></span>`))}
+              ${fila.length>LIM&&html`<div class="hint" style=${{padding:'12px'}}>Mostrando ${LIM} de ${fila.length}. As demais aparecem conforme a fila anda.</div>`}</div>`
+            : html`<div class="hint">Fila concluída.</div>`)
+        : (enviados.length? html`<div class="pick-list">${enviados.slice(0,LIM).map(d=>linhaCli(d, html`<span style=${{display:'flex',gap:'6px'}}>
+              ${linkDe(d.c)&&html`<a class="btn sm" target="_blank" rel="noopener" title="Abrir de novo no WhatsApp" href=${linkDe(d.c)}>Abrir de novo</a>`}
+              <button class="btn sm ghost" title="Voltar para a fila" disabled=${ocup.has(d.id)} onClick=${()=>voltarParaFila(d)}>Voltar à fila</button></span>`))}
+              ${enviados.length>LIM&&html`<div class="hint" style=${{padding:'12px'}}>Mostrando os ${LIM} envios mais recentes de ${enviados.length}.</div>`}</div>`
+            : html`<div class="hint">Os envios aparecem aqui.</div>`)}
+    </div>
+    ${escolher&&html`<${SeletorClientes} clientes=${clientes} visita=${visita} ddd=${ddd} tenantId=${tenantId} podeCad=${podeCad}
+      jaNaLista=${new Set((dest||[]).map(d=>d.cliente_id))} juntarClientes=${juntarClientes}
+      onClose=${()=>setEscolher(false)} onConfirmar=${adicionar}/>`}
+    ${editar&&html`<${ComunicadoForm} row=${com} tenant=${tenant} tenantId=${tenantId} settings=${settings} role=${role} onClose=${()=>setEditar(false)} onSaved=${c=>{ setEditar(false); setCom(c); }}/>`}
+    ${vcfInfo&&html`<${Modal} title="Baixar contatos" onClose=${()=>setVcfInfo(false)} footer=${html`<${Fragment}>
+        <button class="btn" onClick=${()=>setVcfInfo(false)}>Fechar</button>
+        <button class="btn pri" onClick=${()=>{ baixarVCF(linhas.map(d=>d.c).filter(c=>podeReceber(c,ddd)),ddd,'contatos-'+(com.titulo||'comunicado').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'.vcf'); setVcfInfo(false); }}>Baixar contatos</button></${Fragment}>`}>
+        <div style=${{fontSize:'.9rem',lineHeight:1.5,color:'#5a525c'}}>
+          <p style=${{marginTop:0}}>O arquivo traz as clientes desta lista com nome e WhatsApp. Serve para quem quer usar a <b>lista de transmissão</b> do próprio WhatsApp:</p>
+          <ol style=${{paddingLeft:'20px',margin:'8px 0'}}>
+            <li>Abra o arquivo no celular e salve os contatos.</li>
+            <li>No WhatsApp, toque em <b>Nova transmissão</b> e escolha os contatos (até 256 por lista).</li>
+            <li>Escreva a mensagem e envie.</li></ol>
+          <p style=${{marginBottom:0}}>A transmissão chega a quem tem o número do ateliê salvo. Para alcançar todas, use o botão <b>Enviar</b> aqui do sistema.</p>
+        </div></${Modal}>`}
+  </${Shell}>`;
+}
+
+function SeletorClientes({clientes,visita,ddd,tenantId,podeCad,jaNaLista,juntarClientes,onClose,onConfirmar}){
+  const [marc,setMarc]=useState(()=>new Set()),[q,setQ]=useState(''),[filtro,setFiltro]=useState('todas');
+  const [novasIds,setNovasIds]=useState(()=>new Set()),[importar,setImportar]=useState(false),[rapido,setRapido]=useState(false),[busy,setBusy]=useState(false);
+  const umAno=addDays(todayISO(),-365), LIM=600;
+  const aptas=useMemo(()=>(clientes||[]).filter(c=>!jaNaLista.has(c.id)),[clientes,jaNaLista]);
+  const vis=useMemo(()=>{ const s=q.trim().toLowerCase(), dq=onlyDigits(q);
+    return aptas.filter(c=>{
+      if(filtro==='ano'&&!(visita[c.id]&&visita[c.id]>=umAno)) return false;
+      if(filtro==='novas'&&!novasIds.has(c.id)) return false;
+      if(!s) return true;
+      return String(c.nome||'').toLowerCase().includes(s) || (!!dq&&onlyDigits(c.whatsapp).includes(dq)); }); },[aptas,q,filtro,visita,novasIds]);
+  const visOk=vis.filter(c=>podeReceber(c,ddd));
+  const semZap=aptas.filter(c=>!telBR(c.whatsapp,ddd)).length, recusou=aptas.filter(c=>telBR(c.whatsapp,ddd)&&c.optin_whatsapp===false).length;
+  const todasMarc=visOk.length>0&&visOk.every(c=>marc.has(c.id));
+  const alterna=cid=>setMarc(m=>{ const n=new Set(m); n.has(cid)?n.delete(cid):n.add(cid); return n; });
+  const marcarVis=on=>setMarc(m=>{ const n=new Set(m); visOk.forEach(c=>on?n.add(c.id):n.delete(c.id)); return n; });
+  /* Chegaram clientes novas (importação / adicionar rápido) ou existentes reconhecidas: só entram
+     na marcação as que podem receber e ainda estão fora da lista; o resto ganha aviso com o motivo. */
+  function chegaram(lista,existentes){ juntarClientes(lista);
+    const porId={}; [...(clientes||[]),...lista].forEach(c=>{ porId[c.id]=c; });
+    const ids=[...new Set([...lista.map(c=>c.id),...(existentes||[])])];
+    const fora=ids.filter(x=>porId[x]&&!podeReceber(porId[x],ddd)), na=ids.filter(x=>jaNaLista.has(x));
+    const ok=ids.filter(x=>porId[x]&&podeReceber(porId[x],ddd)&&!jaNaLista.has(x));
+    setNovasIds(s=>{ const n=new Set(s); ok.forEach(x=>n.add(x)); return n; });
+    setMarc(m=>{ const n=new Set(m); ok.forEach(x=>n.add(x)); return n; });
+    if(ok.length) setFiltro('novas');
+    if(fora.length) toast(fora.map(x=>primeiroNome(porId[x].nome)).slice(0,3).join(', ')+(fora.length>3?' e mais '+(fora.length-3):'')+': '+motivoFora(porId[fora[0]],ddd)+'. Fica'+(fora.length>1?'m':'')+' para depois.','err');
+    if(na.length) toast(na.length+' já estava'+(na.length>1?'m':'')+' na lista deste comunicado.','ok'); }
+  async function confirmar(){ setBusy(true); await onConfirmar([...marc].filter(x=>aptas.some(c=>c.id===x&&podeReceber(c,ddd)))); setBusy(false); }
+  const nMarc=aptas.filter(c=>marc.has(c.id)&&podeReceber(c,ddd)).length;
+  return html`<${Modal} fixo wide title="Quem recebe o comunicado" onClose=${onClose} footer=${html`<${Fragment}>
+    <button class="btn" onClick=${onClose}>Cancelar</button>
+    <button class="btn pri" disabled=${busy||nMarc===0} onClick=${confirmar}>${busy?'Montando a lista…':(nMarc?'Colocar '+nMarc+' na lista':'Marque as clientes')}</button></${Fragment}>`}>
+    ${podeCad&&html`<div style=${{display:'flex',gap:'8px',flexWrap:'wrap',marginBottom:'4px'}}>
+      <button class="btn sm" onClick=${()=>setImportar(true)}><${Ic} d=${I.users}/>Importar contatos do celular</button>
+      <button class="btn sm" onClick=${()=>setRapido(true)}><${Ic} d=${I.plus}/>Adicionar rápido</button></div>`}
+    <div class="search" style=${{marginTop:'10px'}}><input aria-label="Buscar cliente" placeholder="Buscar por nome ou número…" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
+    <div class="seg com-seg" style=${{margin:'10px 0'}}>
+      ${[['todas','Todas'],['ano','Atendidas no último ano'],...(novasIds.size?[['novas','Adicionadas agora ('+novasIds.size+')']]:[])].map(([k,l])=>html`<button key=${k} type="button" class=${'chip'+(filtro===k?' on':'')} aria-pressed=${filtro===k} onClick=${()=>setFiltro(k)}>${l}</button>`)}
+    </div>
+    <div style=${{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',flexWrap:'wrap',marginBottom:'8px'}}>
+      <span class="muted" style=${{fontSize:'.82rem'}}><b style=${{color:'var(--fg)'}}>${nMarc}</b> marcada${nMarc===1?'':'s'} · ${visOk.length} nesta busca</span>
+      <button type="button" class="btn sm" disabled=${!visOk.length} onClick=${()=>marcarVis(!todasMarc)}>${todasMarc?'Desmarcar estas':'Marcar todas as '+visOk.length}</button>
+    </div>
+    <div class="pick-list">
+      ${vis.length===0? html`<div class="hint" style=${{padding:'14px'}}>${aptas.length?'Ajuste a busca para ver mais clientes.':'Todas as clientes já estão na lista.'}</div>`
+        : vis.slice(0,LIM).map(c=>{ const ok=podeReceber(c,ddd); return html`<label key=${c.id} class=${'pick-row'+(ok?'':' off')}>
+            <input type="checkbox" disabled=${!ok} checked=${ok&&marc.has(c.id)} onChange=${()=>alterna(c.id)}/>
+            <span class="nm">${c.nome}<small>${ok?c.whatsapp:motivoFora(c,ddd)}${visita[c.id]?' · último serviço '+fmtDate(visita[c.id]):''}</small></span></label>`; })}
+      ${vis.length>LIM&&html`<div class="hint" style=${{padding:'12px'}}>Mostrando ${LIM} de ${vis.length}. Use a busca para achar as demais (o "Marcar todas" vale para as ${visOk.length}).</div>`}
+    </div>
+    ${(semZap>0||recusou>0)&&html`<div class="muted" style=${{fontSize:'.78rem',marginTop:'8px'}}>${semZap>0?semZap+' com WhatsApp a completar no cadastro. ':''}${recusou>0?recusou+' pediram para ficar fora das mensagens (LGPD).':''}</div>`}
+    ${importar&&html`<${ImportarContatos} clientes=${clientes} ddd=${ddd} tenantId=${tenantId} jaNaLista=${jaNaLista} onClose=${()=>setImportar(false)} onFeito=${(novos,existentes)=>{ setImportar(false); chegaram(novos,existentes); }}/>`}
+    ${rapido&&html`<${ClienteRapido} clientes=${clientes} ddd=${ddd} tenantId=${tenantId} jaNaLista=${jaNaLista} onClose=${()=>setRapido(false)} onFeito=${(novos,existentes)=>{ setRapido(false); chegaram(novos,existentes); }}/>`}
+  </${Modal}>`;
+}
+
+function mapaTelefones(clientes,ddd){ const m={}; (clientes||[]).forEach(c=>{ [c.whatsapp,c.telefone].forEach(x=>{ const t=telBR(x,ddd); if(t&&!m[chaveTel(t)]) m[chaveTel(t)]=c; }); }); return m; }
+
+function ImportarContatos({clientes,ddd,tenantId,jaNaLista,onClose,onFeito}){
+  const [ls,setLs]=useState(null),[arq,setArq]=useState(''),[q,setQ]=useState(''),[busy,setBusy]=useState(false);
+  const mapa=useMemo(()=>mapaTelefones(clientes,ddd),[clientes,ddd]);
+  async function ler(file){ if(!file) return; setArq(file.name);
+    let txt=''; try{ txt=await file.text(); }catch(_){ toast('Exporte o arquivo de contatos de novo e escolha outra vez.','err'); return; }
+    const brutos=/BEGIN:VCARD/i.test(txt)?lerVCF(txt):lerCSV(txt);
+    if(!brutos.length){ setLs([]); return; }
+    const vistos=new Set(), ORD={novo:0,existe:1,repetido:2,semnum:3};
+    setLs(brutos.map((b,i)=>{ const ok=b.tels.map(x=>({...x,t:telBR(x.v,ddd)})).filter(x=>x.t); const esc=ok.find(x=>x.cel)||ok[0]; const t=esc?esc.t:null;
+      const nome=String(b.nome||'').replace(/\s+/g,' ').trim().slice(0,120); let st='novo', dono=null;
+      if(!t) st='semnum'; else if(mapa[chaveTel(t)]){ st='existe'; dono=mapa[chaveTel(t)]; } else if(vistos.has(chaveTel(t))) st='repetido';
+      if(t) vistos.add(chaveTel(t));
+      return {k:i,nome,t,st,dono,on:false}; }).sort((a,b)=>(ORD[a.st]-ORD[b.st])||a.nome.localeCompare(b.nome,'pt-BR')));
+  }
+  const set=(k,p)=>setLs(xs=>xs.map(x=>x.k===k?{...x,...p}:x));
+  const naLista=x=>x.st==='existe'&&jaNaLista&&jaNaLista.has(x.dono.id);
+  const pode=x=>(x.st==='novo'&&x.nome.trim().length>=2)||(x.st==='existe'&&podeReceber(x.dono,ddd)&&!naLista(x));
+  const vis=(ls||[]).filter(x=>{ const s=q.trim().toLowerCase(), dq=onlyDigits(q); if(!s) return true; return x.nome.toLowerCase().includes(s)||(!!dq&&String(x.t||'').includes(dq)); });
+  const marcaveis=vis.filter(pode);
+  const escolhidos=(ls||[]).filter(x=>x.on&&pode(x));
+  const nNovos=escolhidos.filter(x=>x.st==='novo').length, nExist=escolhidos.length-nNovos;
+  const cont=st=>(ls||[]).filter(x=>x.st===st).length;
+  async function confirmar(){
+    setBusy(true);
+    const ins=escolhidos.filter(x=>x.st==='novo').map(x=>({tenant_id:tenantId,nome:x.nome.trim().slice(0,120),whatsapp:maskPhone(x.t),telefone:maskPhone(x.t)}));
+    const criados=[];
+    for(let i=0;i<ins.length;i+=200){
+      const r=await db.from('clientes').insert(ins.slice(i,i+200)).select(CLI_COLS);
+      if(r.error){ setBusy(false); toast('Erro ao cadastrar: '+r.error.message+(criados.length?' ('+criados.length+' já entraram e estão marcadas)':''),'err'); if(criados.length) onFeito(criados, escolhidos.filter(x=>x.st==='existe').map(x=>x.dono.id)); return; }
+      criados.push(...(r.data||[]));
+    }
+    setBusy(false);
+    if(criados.length) toast(criados.length+' cliente'+(criados.length>1?'s':'')+' cadastrada'+(criados.length>1?'s':'')+'.','ok');
+    onFeito(criados, escolhidos.filter(x=>x.st==='existe').map(x=>x.dono.id));
+  }
+  const info=x=>x.st==='semnum'?'celular brasileiro a conferir':(maskPhone(x.t)+(x.st==='existe'?' · já cadastrada como '+x.dono.nome+(naLista(x)?' (já está na lista deste comunicado)':(podeReceber(x.dono,ddd)?'':' ('+motivoFora(x.dono,ddd)+')')):(x.st==='repetido'?' · repetido no arquivo':'')));
+  return html`<${Modal} fixo wide title="Importar contatos do celular" onClose=${onClose} footer=${ls&&ls.length?html`<${Fragment}>
+    <button class="btn" onClick=${onClose}>Cancelar</button>
+    <button class="btn pri" disabled=${busy||!escolhidos.length} onClick=${confirmar}>${busy?'Cadastrando…':(escolhidos.length? (nNovos?'Cadastrar '+nNovos+(nExist?' e marcar '+nExist:''):'Marcar '+nExist)+' na lista':'Marque os contatos')}</button></${Fragment}>`:html`<button class="btn" onClick=${onClose}>Fechar</button>`}>
+    ${!ls? html`<div style=${{fontSize:'.9rem',lineHeight:1.5,color:'#5a525c'}}>
+        <p style=${{marginTop:0}}>Exporte os contatos do celular num arquivo e escolha o arquivo aqui. Depois você marca quem é cliente do ateliê.</p>
+        <ul style=${{paddingLeft:'20px',margin:'8px 0 12px'}}>
+          <li><b>Android:</b> app Contatos → menu → <b>Exportar</b> → arquivo .vcf.</li>
+          <li><b>iPhone:</b> app Contatos → <b>Listas</b> → toque e segure a lista → <b>Exportar</b>. Ou pelo iCloud.com → Contatos → selecionar → Exportar vCard.</li>
+          <li><b>Google Contatos:</b> Exportar → vCard ou CSV.</li></ul>
+        <label for="imp-arq" class="btn pri" style=${{display:'inline-flex',margin:0,cursor:'pointer',color:'#fff'}}><${Ic} d=${I.users}/>Escolher arquivo (.vcf ou .csv)</label>
+        <input id="imp-arq" type="file" accept=".vcf,.csv,text/vcard,text/x-vcard,text/csv" style=${{position:'absolute',width:'1px',height:'1px',opacity:0}} onChange=${e=>ler(e.target.files&&e.target.files[0])}/>
+      </div>`
+    : ls.length===0? html`<${Empty} icon=${I.users} title="Confira o arquivo de contatos">Confira se é o arquivo .vcf ou .csv exportado dos contatos.</${Empty}>`
+    : html`<${Fragment}>
+      <div class="muted" style=${{fontSize:'.82rem'}}>${arq}: <b style=${{color:'var(--fg)'}}>${cont('novo')}</b> novos · ${cont('existe')} já cadastrados · ${cont('repetido')} repetidos · ${cont('semnum')} com celular a conferir</div>
+      <div class="notice" style=${{marginTop:'10px'}}>Marque só quem é cliente do ateliê. Os novos entram no cadastro com nome e WhatsApp.</div>
+      <div class="search" style=${{marginTop:'10px'}}><input aria-label="Buscar contato" placeholder="Buscar por nome ou número…" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
+      <div style=${{display:'flex',justifyContent:'flex-end',margin:'8px 0'}}>
+        <button type="button" class="btn sm" disabled=${!marcaveis.length} onClick=${()=>{ const on=!marcaveis.every(x=>x.on); const ks=new Set(marcaveis.map(x=>x.k)); setLs(xs=>xs.map(x=>ks.has(x.k)?{...x,on}:x)); }}>${marcaveis.length&&marcaveis.every(x=>x.on)?'Desmarcar estes':'Marcar todos os '+marcaveis.length}</button></div>
+      <div class="pick-list">${vis.slice(0,600).map(x=>{ const p=pode(x);
+        return html`<div key=${x.k} class=${'pick-row'+(x.st==='novo'||p?'':' off')}>
+          <label class="ck-hit"><input type="checkbox" aria-label=${'Marcar '+(x.nome||'contato')} disabled=${!p} checked=${x.on&&p} onChange=${()=>set(x.k,{on:!x.on})}/></label>
+          <span class="nm">${x.st==='novo'? html`<input class="imp-nome" aria-label="Nome do contato" value=${x.nome} placeholder="Escreva o nome" onInput=${e=>set(x.k,{nome:e.target.value.slice(0,120)})}/>` : (x.nome||'(nome a preencher)')}
+            <small>${info(x)}</small></span></div>`; })}
+        ${vis.length>600&&html`<div class="hint" style=${{padding:'12px'}}>Mostrando 600 de ${vis.length}. Use a busca para achar os demais.</div>`}</div>
+    </${Fragment}>`}
+  </${Modal}>`;
+}
+
+function ClienteRapido({clientes,ddd,tenantId,jaNaLista,onClose,onFeito}){
+  const [nome,setNome]=useState(''),[tel,setTel]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+  const mapa=useMemo(()=>mapaTelefones(clientes,ddd),[clientes,ddd]);
+  const t=telBR(tel,ddd), dono=t?mapa[chaveTel(t)]:null, jaEsta=!!(dono&&jaNaLista&&jaNaLista.has(dono.id)), donoOk=dono&&!jaEsta&&podeReceber(dono,ddd);
+  async function salvar(){
+    if(dono){ if(donoOk) onFeito([],[dono.id]); return; }
+    if(nome.trim().length<2){ setErr('Informe o nome.'); return; }
+    if(!t){ setErr('Informe o WhatsApp com DDD.'); return; }
+    setBusy(true);
+    const r=await db.from('clientes').insert({tenant_id:tenantId,nome:nome.trim().slice(0,120),whatsapp:maskPhone(t),telefone:maskPhone(t)}).select(CLI_COLS).single();
+    setBusy(false);
+    if(r.error){ toast('Erro: '+r.error.message,'err'); return; }
+    toast('Cliente cadastrada.','ok'); onFeito([r.data],[]);
+  }
+  return html`<${Modal} fixo title="Adicionar rápido" onClose=${onClose} footer=${html`<${Fragment}>
+    <button class="btn" onClick=${onClose}>Cancelar</button>
+    <button class="btn pri" disabled=${busy||(dono&&!donoOk)} onClick=${salvar}>${busy?'Salvando…':(dono?'Marcar '+primeiroNome(dono.nome):'Cadastrar e marcar')}</button></${Fragment}>`}>
+    <label for="rap-nome">Nome</label><input id="rap-nome" value=${nome} onInput=${e=>{ setNome(e.target.value); setErr(''); }} placeholder="Ex.: Maria Souza"/>
+    <label for="rap-tel">WhatsApp</label><input id="rap-tel" inputmode="tel" value=${tel} onInput=${e=>{ setTel(e.target.value.slice(0,25)); setErr(''); }} placeholder="(71) 90000-0000"/>
+    ${dono&&(jaEsta
+      ? html`<div class="notice" style=${{marginTop:'10px'}}><b>${dono.nome}</b> já está na lista deste comunicado.</div>`
+      : donoOk
+      ? html`<div class="notice" style=${{marginTop:'10px'}}>Este número já é de <b>${dono.nome}</b>. Ela entra na lista com o cadastro atual.</div>`
+      : html`<div class="notice" style=${{marginTop:'10px'}}>Este número já é de <b>${dono.nome}</b>, que ${motivoFora(dono,ddd)}. Ela fica para depois.</div>`)}
+    ${err&&html`<div class="ferr">${err}</div>`}
+    <div class="muted" style=${{fontSize:'.78rem',marginTop:'10px'}}>O resto do cadastro (medidas, endereço) pode ser completado depois em Clientes.</div>
+  </${Modal}>`;
+}
+
 function Novidades(){
   const {isAdmin}=useApp();
   const [rows,setRows]=useState(null);
@@ -3695,6 +4234,7 @@ function Router(){
   if(seg[0]==='fiscal') return html`<${Fiscal}/>`;
   if(seg[0]==='recuperacao') return html`<${Recuperacao}/>`;
   if(seg[0]==='alavancagem') return html`<${Alavancagem}/>`;
+  if(seg[0]==='comunicados') return html`<${Comunicados} key=${seg[1]||'lista'} id=${seg[1]||null}/>`;
   if(seg[0]==='novidades') return html`<${Novidades}/>`;
   if(seg[0]==='config') return html`<${Config}/>`;
   if(seg[0]==='master') return html`<${Master}/>`;
