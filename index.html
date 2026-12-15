@@ -272,6 +272,9 @@
   .prog>i{display:block;height:100%;background:var(--plum);border-radius:999px;transition:width .3s}
   .com-prox{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px 16px}
   .com-env{min-height:48px;padding:0 20px;font-size:.95rem;justify-content:center;text-decoration:none}
+  .end-sis{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px;font-size:.84rem;line-height:1.4}
+  .end-sis b{overflow-wrap:anywhere}
+  @media(max-width:560px){ .end-sis .btn{min-height:40px} }
   @media(max-width:560px){ .com-prox .com-env{width:100%;display:flex} }
   /* alerts balloon */
   .bell-badge{position:absolute;top:-5px;right:-5px;background:var(--danger);color:#fff;font-size:.62rem;font-weight:700;min-width:16px;height:16px;border-radius:999px;display:grid;place-items:center;padding:0 3px}
@@ -565,7 +568,7 @@ const html = htm.bind(createElement);
 const SUPABASE_URL = 'https://emyjzjadmxgbtmxnzazu.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVteWp6amFkbXhnYnRteG56YXp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxNTc4MzAsImV4cCI6MjA5NzczMzgzMH0.czJkQRNmGeWCt2fGiIxxssG0b9a7HEx2sDVLycaHVkI';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { db:{ schema:'atelie' } });
-window.APP_VERSION = '1.47.0'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
+window.APP_VERSION = '1.47.1'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
 
 /* ---------- PWA: instalável no desktop + auto-atualização ao abrir (§14.2) ----------
    Manifest gerado em runtime (Blob) para não criar 3º arquivo e manter white-label:
@@ -3228,6 +3231,10 @@ function ComunicadoForm({row,tenant,tenantId,settings,role,onClose,onSaved}){
   const [msg,setMsg]=useState(row?.mensagem||MODELOS_COM.endereco.txt(nomeAt,'',''));
   const [mexeu,setMexeu]=useState(!!row),[busy,setBusy]=useState(false),[err,setErr]=useState({});
   const podeEnd=role==='owner'||role==='gestor';
+  /* v1.47.1: o endereço já cadastrado (Configurações → Ateliê) entra com um toque. Não vem preenchido
+     sozinho: se o cadastro ainda tiver o endereço antigo, ele não pode virar "endereço novo" sem a dona ver. */
+  const endSis=(typeof settings?.endereco==='string'?settings.endereco:'').trim();
+  const endIgual=!!endSis&&a.trim()===endSis;
   /* Campos × mensagem. Sem edição manual, o modelo se remonta a cada tecla. Com a mensagem já
      editada, NADA é trocado tecla a tecla: o texto só muda ao sair do campo, trocando a 1ª
      ocorrência do valor inteiro que estava no campo ao entrar (mín. 4 letras). Quando a troca
@@ -3235,7 +3242,10 @@ function ComunicadoForm({row,tenant,tenantId,settings,role,onClose,onSaved}){
   const foco=useRef('');
   const [avisoTxt,setAvisoTxt]=useState(''),[pendModelo,setPendModelo]=useState(null);
   function mudaA(v){ setA(v); setErr({}); if(!mexeu) setMsg(M.txt(nomeAt,v.trim(),d1,d2)); }
-  function saiA(){ if(!mexeu) return; const ant=foco.current.trim(), nov=a.trim(); if(ant===nov) return;
+  function saiA(){ if(!mexeu) return; trocaCampo(foco.current.trim(), a.trim()); }
+  function usarEndSis(){ const ant=a.trim(); setA(endSis); setErr({});
+    if(!mexeu){ setMsg(M.txt(nomeAt,endSis,d1,d2)); return; } trocaCampo(ant, endSis); }
+  function trocaCampo(ant,nov){ if(ant===nov) return;
     const marcador=/\[escreva aqui[^\]]*\]/i;
     if(ant.length>=4&&nov&&msg.includes(ant)){ setMsg(msg.replace(ant,()=>nov)); setAvisoTxt(''); }
     else if(nov&&marcador.test(msg)){ setMsg(msg.replace(marcador,()=>nov)); setAvisoTxt(''); }
@@ -3262,7 +3272,7 @@ function ComunicadoForm({row,tenant,tenantId,settings,role,onClose,onSaved}){
     const r = row ? await db.from('comunicados').update({titulo:titulo.trim(),mensagem:msg.trim()}).eq('id',row.id).select('id,titulo,mensagem,criado_em').single()
                   : await db.from('comunicados').insert({tenant_id:tenantId,titulo:titulo.trim(),mensagem:msg.trim()}).select('id,titulo,mensagem,criado_em').single();
     if(r.error){ setBusy(false); toast('Erro: '+r.error.message,'err'); return; }
-    if(!row&&modelo==='endereco'&&salvarEnd&&podeEnd){
+    if(!row&&modelo==='endereco'&&salvarEnd&&podeEnd&&!endIgual){
       const r2=await db.from('tenant_settings').upsert({tenant_id:tenantId,endereco:a.trim()});
       if(r2.error) toast('Comunicado salvo. O endereço do ateliê segue o antigo: '+r2.error.message,'err');
       else { if(settings) settings.endereco=a.trim(); toast('Endereço do ateliê atualizado.','ok'); }
@@ -3277,11 +3287,15 @@ function ComunicadoForm({row,tenant,tenantId,settings,role,onClose,onSaved}){
       ${Object.entries(MODELOS_COM).map(([k,m])=>html`<button key=${k} type="button" class=${'chip'+(modelo===k?' on':'')} aria-pressed=${modelo===k} onClick=${()=>trocarModelo(k)}>${m.l}</button>`)}</div>`}
     ${!row&&(M.campo||M.d1)&&html`<${Fragment}>
       ${M.campo&&html`<label for="com-a">${M.campo}</label><input id="com-a" value=${a} onFocus=${()=>{ foco.current=a; }} onInput=${e=>mudaA(e.target.value)} onBlur=${saiA} placeholder=${M.ph}/>
-        ${err.a&&html`<div class="ferr">${err.a}</div>`}`}
+        ${err.a&&html`<div class="ferr">${err.a}</div>`}
+        ${modelo==='endereco'&&endSis&&html`<div class="end-sis">${endIgual
+          ? html`<span class="muted">Este é o endereço cadastrado no sistema, o mesmo que sai no cupom.</span>`
+          : html`<span><span class="muted">Cadastrado no sistema:</span> <b>${endSis}</b></span>
+            <button type="button" class="btn sm" onClick=${usarEndSis}>Usar este endereço</button>`}</div>`}`}
       <div class="f2">${M.d1&&html`<div><label for="com-d1">${M.d1}</label><input id="com-d1" type="date" value=${d1} onInput=${e=>mudaD(1,e.target.value)}/></div>`}
         ${M.d2&&html`<div><label for="com-d2">${M.d2}</label><input id="com-d2" type="date" value=${d2} onInput=${e=>mudaD(2,e.target.value)}/></div>`}</div>
       ${avisoTxt&&html`<div class="notice" role="status" style=${{marginTop:'10px'}}>${avisoTxt}</div>`}
-      ${modelo==='endereco'&&podeEnd&&html`<label class="chk" style=${{fontWeight:500,marginTop:'10px'}}><input type="checkbox" checked=${salvarEnd} onChange=${e=>setSalvarEnd(e.target.checked)}/>
+      ${modelo==='endereco'&&podeEnd&&!endIgual&&html`<label class="chk" style=${{fontWeight:500,marginTop:'10px'}}><input type="checkbox" checked=${salvarEnd} onChange=${e=>setSalvarEnd(e.target.checked)}/>
         <span>Já usar este endereço no sistema (cupom e impressões). Se a mudança é mais para frente, deixe para depois em Configurações → Ateliê.</span></label>`}
     </${Fragment}>`}
     <label for="com-tit">Nome do comunicado</label><input id="com-tit" value=${titulo} onInput=${e=>{ setTitulo(e.target.value); setErr({}); }} placeholder="Ex.: Recesso de fim de ano"/>
