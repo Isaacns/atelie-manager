@@ -6,12 +6,11 @@
 <!-- Evita que o navegador sirva uma versão antiga do app (ver VersionGate). -->
 <meta http-equiv="Cache-Control" content="no-cache, must-revalidate" />
 <meta http-equiv="Pragma" content="no-cache" />
-<title>Ateliê Manager — Costureira Salvador</title>
-<!-- Ícone da aba (favicon) + atalho de celular. Hoje aponta para a logo do tenant
-     (mesma imagem usada na sidebar). White-label: quando a logo passar a vir das
-     configurações do tenant, este href deve acompanhar (setar via JS ao carregar). -->
-<link rel="icon" type="image/jpeg" href="costureira-logo.jpg" />
-<link rel="apple-touch-icon" href="costureira-logo.jpg" />
+<title>Ateliê Manager</title>
+<!-- Ícone da aba (favicon) + atalho de celular: marca do PRODUTO, igual para todos os
+     ateliês. A página carrega antes do login, quando ainda não se sabe qual é o ateliê. -->
+<link rel="icon" type="image/png" href="atelie-icone.png" />
+<link rel="apple-touch-icon" href="atelie-icone.png" />
 <meta name="theme-color" content="#5e3a56" />
 <!-- PWA: instalável na área de trabalho (Edge/Chrome) e no celular. O manifest é
      injetado em runtime pelo JS (white-label, agnóstico à origem — ver bloco PWA). -->
@@ -568,11 +567,11 @@ const html = htm.bind(createElement);
 const SUPABASE_URL = 'https://emyjzjadmxgbtmxnzazu.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVteWp6amFkbXhnYnRteG56YXp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxNTc4MzAsImV4cCI6MjA5NzczMzgzMH0.czJkQRNmGeWCt2fGiIxxssG0b9a7HEx2sDVLycaHVkI';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { db:{ schema:'atelie' } });
-window.APP_VERSION = '1.47.1'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
+window.APP_VERSION = '1.47.4'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
 
 /* ---------- PWA: instalável no desktop + auto-atualização ao abrir (§14.2) ----------
-   Manifest gerado em runtime (Blob) para não criar 3º arquivo e manter white-label:
-   nome e cores saem do tenant (título + tokens --plum/--violet), e start_url/scope
+   Manifest gerado em runtime (Blob) para não criar 3º arquivo: nome do produto (título
+   da página), cores dos tokens --plum/--violet, e start_url/scope
    saem de location — agnóstico à origem. O service worker (web/sw.js) é network-first:
    abrir o app sempre puxa a build nova; o cache é só fallback offline. */
 (function(){
@@ -595,7 +594,7 @@ window.APP_VERSION = '1.47.1'; /* §14.2: nunca const — precisa ser lida como 
       display:'standalone', background_color:bg, theme_color:plum, lang:'pt-BR', dir:'ltr',
       icons:[ {src:ico,sizes:'any',type:'image/svg+xml',purpose:'any'},
               {src:ico,sizes:'512x512',type:'image/svg+xml',purpose:'maskable'},
-              {src:base+'costureira-logo.jpg',type:'image/jpeg',purpose:'any'} ] };
+              {src:base+'atelie-icone.png',sizes:'512x512',type:'image/png',purpose:'any'} ] };
     var murl = URL.createObjectURL(new Blob([JSON.stringify(manifest)],{type:'application/manifest+json'}));
     var l = document.createElement('link'); l.rel='manifest'; l.href=murl; document.head.appendChild(l);
   }catch(_){}
@@ -779,20 +778,37 @@ const cmpNovidadeDesc = (a,b) => {
   const cv=cmpVer(b.versao, a.versao); if(cv) return cv;
   return (Number(b.ordem)||0) - (Number(a.ordem)||0);
 };
-function printDoc(title, bodyHtml, tenantName){
+/* ---------- identidade do ateliê (white-label) ----------
+   v1.47.4: nada da marca de um ateliê pode aparecer para outro. Ainda não existe envio de logo;
+   o único arquivo de logo é o do ateliê original, reconhecido pelo id (chave primária, não muda
+   se a dona trocar o nome). Os demais usam só o nome, até haver logo por ateliê. */
+const PRODUTO='Ateliê Manager';
+const TENANT_ORIGINAL='00000000-0000-0000-0000-000000000001';
+const logoDoAtelie = t => (t&&t.id===TENANT_ORIGINAL) ? 'costureira-logo.jpg' : null;
+/* Cabeçalho das impressões: textos já escapados; campo vazio vira '' (ou fica fora de `linhas`). */
+function identidadeImpressao(tenant, settings){
+  const s=settings||{}, txt=v=>typeof v==='string'?v.trim():'';
+  const cnpj=txt(s.cnpj), logo=logoDoAtelie(tenant);
+  const base=location.href.replace(/[#?].*$/,'').replace(/[^/]*$/,'');
+  return { nome:esc(txt(tenant&&tenant.nome)||'Ateliê'), subtitulo:esc(txt(s.subtitulo)), logo:logo?base+logo:null,
+    linhas:[cnpj&&'CNPJ '+cnpj, txt(s.endereco), txt(s.telefone)||txt(s.whatsapp)].filter(Boolean).map(esc) };
+}
+function printDoc(title, bodyHtml, tenant, settings){
   const w=window.open('','_blank','width=900,height=760');
   if(!w){ toast('Permita pop-ups para gerar a impressão.','err'); return; }
-  const base=location.href.replace(/[#?].*$/,'').replace(/[^/]*$/,'');
+  const id=identidadeImpressao(tenant, settings);
   const css='@page{margin:0}*{box-sizing:border-box}body{font-family:Inter,Arial,sans-serif;color:#2e2b31;margin:0;padding:18mm 16mm}'
     +'.brand{display:flex;align-items:center;gap:12px;border-bottom:2px solid #5e3a56;padding-bottom:12px;margin-bottom:18px}'
-    +'.brand img{width:52px;height:52px;border-radius:50%;object-fit:cover}'
+    +'.brand img{width:52px;height:52px;border-radius:50%;object-fit:cover;flex:none}'
     +'.brand h1{font-family:Georgia,serif;color:#2e2b31;font-size:20px;margin:0}.brand .s{color:#8a7e86;font-size:12px}'
-    +'.brand .meta{margin-left:auto;text-align:right;color:#8a7e86;font-size:11px}'
+    +'.brand .meta{margin-left:auto;flex:none;max-width:45%;text-align:right;color:#8a7e86;font-size:11px}'
     +'table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}th{text-align:left;color:#8a7e86;font-size:9.5px;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid #e7ddd0;padding:6px 8px}'
     +'td{padding:7px 8px;border-bottom:1px solid #f0e9df}.r{text-align:right}tfoot td{font-weight:700;border-top:2px solid #5e3a56;color:#5e3a56}h3{color:#5e3a56;font-size:14px;margin:16px 0 4px}'
     +'.kv{display:flex;gap:22px;margin:8px 0 4px;font-size:12px}.kv b{color:#5e3a56}.ft{margin-top:26px;color:#b6a9b1;font-size:10px;text-align:center}';
   w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>'+css+'</style></head><body>'
-    +'<div class="brand"><img src="'+base+'costureira-logo.jpg" alt=""><div><h1>'+esc(tenantName||'Ateliê')+'</h1><div class="s">Ateliê de costura · Salvador</div></div>'
+    +'<div class="brand">'+(id.logo?'<img src="'+id.logo+'" alt="">':'')+'<div><h1>'+id.nome+'</h1>'
+    +(id.subtitulo?'<div class="s">'+id.subtitulo+'</div>':'')
+    +(id.linhas.length?'<div class="s">'+id.linhas.join(' · ')+'</div>':'')+'</div>'
     +'<div class="meta">'+esc(title)+'<br>Emitido em '+new Date().toLocaleString('pt-BR')+'</div></div>'
     +bodyHtml+'<div class="ft">Ateliê Manager By Vizio</div>'
     +'<'+'script>window.onload=function(){setTimeout(function(){window.print()},150)}<'+'/script></body></html>');
@@ -856,10 +872,9 @@ async function recomputeValorPagoOS(ordemId){
   const pago=Math.max(0, +((sel.data||[]).reduce((a,l)=>a+Number(l.valor||0),0)).toFixed(2));
   return await db.from('ordens').update({valor_pago:pago}).eq('id',ordemId);
 }
-function printCupom(o, cli, tenantName, st, itens){
+function printCupom(o, cli, tenant, st, itens){
   const w=window.open('','_blank','width=380,height=700');
   if(!w){ toast('Permita pop-ups para gerar o cupom.','err'); return; }
-  const base=location.href.replace(/[#?].*$/,'').replace(/[^/]*$/,'');
   const s=st||{};
   /* Largura do cupom = configuração do TENANT (white-label, §4). Default 58mm — a impressora
      térmica da cliente é 58mm (POS-5890U-L). Aceita coluna futura `largura_cupom` OU chave em
@@ -873,10 +888,8 @@ function printCupom(o, cli, tenantName, st, itens){
   const bodyW = oitenta?'72mm':'48mm';
   const baseFs = oitenta?12.5:13;                 // fonte maior p/ legibilidade térmica (1-bit)
   const mostrarLogo = !(s.cupom_logo===false || s.cupom_logo==='off' || s.cupom_logo==='nao');
-  const end=(typeof s.endereco==='string')?s.endereco:'';
-  const info=[].concat(s.cnpj?['CNPJ '+esc(s.cnpj)]:[])
-    .concat(end?[esc(end)]:[])
-    .concat((s.telefone||s.whatsapp)?[esc(s.telefone||s.whatsapp)]:[]).join('<br>');
+  const id=identidadeImpressao(tenant, s);
+  const info=id.linhas.join('<br>');
   /* Preto puro em tudo (a térmica é 1-bit: cinza vira chuvisco). Separador dashed também #000. */
   const linha='<div style="border-top:1px dashed #000;margin:7px 0"></div>';
   const css='@page{size:'+page+' auto;margin:0}'
@@ -887,8 +900,8 @@ function printCupom(o, cli, tenantName, st, itens){
     +'.row{display:flex;justify-content:space-between;gap:6px}.tot{font-size:'+(oitenta?14:15)+'px;font-weight:800}'
     +'.tag{font-size:'+(oitenta?11:12)+'px;font-weight:800;letter-spacing:.08em}.disc{font-size:'+(oitenta?10:10.5)+'px;text-align:center;margin-top:6px}'
     +'.lg{width:38px;height:38px;border-radius:50%;object-fit:cover;filter:grayscale(1) contrast(1.7);margin-bottom:2px}';
-  const body='<div class="c">'+(mostrarLogo?'<img class="lg" src="'+base+'costureira-logo.jpg" alt="">':'')
-    +'<div class="nm">'+esc(tenantName||'Ateliê')+'</div><div class="mut">'+esc(s.subtitulo||'Ateliê de Costura')+'</div>'
+  const body='<div class="c">'+(mostrarLogo&&id.logo?'<img class="lg" src="'+id.logo+'" alt="">':'')
+    +'<div class="nm">'+id.nome+'</div>'+(id.subtitulo?'<div class="mut">'+id.subtitulo+'</div>':'')
     +(info?'<div class="mut" style="margin-top:3px">'+info+'</div>':'')+'</div>'+linha
     +'<div class="c tag">CUPOM NÃO FISCAL</div>'
     +'<div class="mut c">OS #'+esc(String(o.numero))+' · '+new Date().toLocaleString('pt-BR')+'</div>'
@@ -984,7 +997,8 @@ const Mark = ({cls='mark breathe'}) => html`<svg class=${cls} viewBox="0 0 104 6
 </svg>`;
 
 const LivingBg = () => html`<div class="living" aria-hidden="true"><div class="orb a"></div><div class="orb b"></div><div class="orb c"></div></div>`;
-const BrandLogo = ({size=40,cls=''}) => html`<img class=${'brandmark breathe-img '+cls} src="costureira-logo.jpg" width=${size} height=${size} alt="Costureira Salvador"/>`;
+/* Sem `tenant` (login, convite, ativação) ou sem logo próprio → ícone do produto. */
+const BrandLogo = ({size=40,cls='',tenant}) => html`<img class=${'brandmark breathe-img '+cls} src=${logoDoAtelie(tenant)||'atelie-icone.png'} width=${size} height=${size} alt=${PRODUTO}/>`;
 const ByVizio = ({dark=true}) => html`<span class="byvizio">Ateliê Manager <b>By</b> <img class="vzfloat" src=${dark?'vizio-dark.svg':'vizio-light.svg'} alt="Vizio"/></span>`;
 /* ---------- count-up (§20: números-chave contam até o valor) ----------
    money → formata em BRL e respeita o modo privacidade (mascarado = NÃO conta, mostra ••••).
@@ -1689,7 +1703,7 @@ function Shell({title,children}){
     <${LivingBg}/>
     ${open&&html`<div class="backdrop" onClick=${()=>setOpen(false)}/>`}
     <aside class=${'side'+(open?' open':'')}>
-      <div class="brand"><span class="story-ring"><${BrandLogo} size=${64}/></span><div><div class="nm">${tenant?.nome||'Ateliê'}</div><div class="tg">Ateliê Manager</div></div></div>
+      <div class="brand"><span class="story-ring"><${BrandLogo} size=${64} tenant=${tenant}/></span><div><div class="nm">${tenant?.nome||'Ateliê'}</div><div class="tg">Ateliê Manager</div></div></div>
       <nav class="nav">
         ${navVisivel(role,isAdmin).map((it,k)=> it.g
           ? html`<div class="sep" key=${'g'+k}>${it.g}</div>`
@@ -2303,7 +2317,7 @@ function OrdemDetail({id}){
       +'<tr><td style="color:#8a7e86">Status</td><td>'+esc(STATUS[o.status]?.l||o.status)+'</td></tr>'
       +(o.observacoes?'<tr><td style="color:#8a7e86">Observações</td><td>'+esc(o.observacoes)+'</td></tr>':'')
       +'</tbody></table><div class="kv" style="margin-top:30px"><span>Assinatura: __________________________</span><span>Data: ____/____/______</span></div>';
-    printDoc('Ordem de Serviço #'+o.numero, body, tenant?.nome);
+    printDoc('Ordem de Serviço #'+o.numero, body, tenant, settings);
   }
   if(o===null) return html`<${Shell} title="OS"><div class="hint">Carregando…</div></${Shell}>`;
   if(!o) return html`<${Shell} title="OS"><${Empty} title="OS não encontrada"><button class="link" onClick=${()=>go('/ordens')}>Voltar</button></${Empty}></${Shell}>`;
@@ -2315,7 +2329,7 @@ function OrdemDetail({id}){
           href=${'https://wa.me/55'+onlyDigits(cli.whatsapp)+'?text='+encodeURIComponent('Olá '+(cli.nome||'').split(' ')[0]+'! Seu serviço'+(o.descricao?' ("'+o.descricao+'")':'')+' está pronto para retirada. 🧵 — '+(tenant?.nome||''))}>
           <${IcWA}/>Avisar pronto</a>`}
         ${comValor&&html`<button class="btn sm act-sec" onClick=${printOS}><${Ic} d=${I.print}/>Imprimir OS</button>
-        <button class="btn sm act-sec" title="Cupom não fiscal (recibo)" onClick=${()=>printCupom(o,cli,tenant?.nome,settings,itens)}><${Ic} d=${I.file}/>Cupom</button>`}
+        <button class="btn sm act-sec" title="Cupom não fiscal (recibo)" onClick=${()=>printCupom(o,cli,tenant,settings,itens)}><${Ic} d=${I.file}/>Cupom</button>`}
         ${comValor&&cli?.whatsapp&&html`<a class="btn sm wa act-sec" target="_blank" title="Enviar a OS ao cliente" href=${'https://wa.me/55'+onlyDigits(cli.whatsapp)+'?text='+encodeURIComponent(osText())}><${IcWA}/>Enviar OS</a>`}
         ${pode&&html`<button class="btn sm act-prim" onClick=${()=>setEdit(true)}><${Ic} d=${I.edit}/>Editar</button>
         <button class="btn sm ghost act-sec" onClick=${()=>setDel(true)}><${Ic} d=${I.trash}/></button>`}
@@ -2325,7 +2339,7 @@ function OrdemDetail({id}){
             <div onClick=${()=>setMore(false)} style=${{position:'fixed',inset:0,zIndex:29}}></div>
             <div class="pop os-more" role="menu">
               <button role="menuitem" onClick=${()=>{setMore(false);printOS();}}><${Ic} d=${I.print}/>Imprimir OS</button>
-              <button role="menuitem" onClick=${()=>{setMore(false);printCupom(o,cli,tenant?.nome,settings,itens);}}><${Ic} d=${I.file}/>Cupom</button>
+              <button role="menuitem" onClick=${()=>{setMore(false);printCupom(o,cli,tenant,settings,itens);}}><${Ic} d=${I.file}/>Cupom</button>
               ${cli?.whatsapp&&html`<a role="menuitem" target="_blank" href=${'https://wa.me/55'+onlyDigits(cli.whatsapp)+'?text='+encodeURIComponent(osText())} onClick=${()=>setMore(false)}><${IcWA}/>Enviar OS</a>`}
               ${pode&&html`<button role="menuitem" class="danger" onClick=${()=>{setMore(false);setDel(true);}}><${Ic} d=${I.trash}/>Excluir</button>`}
             </div></${Fragment}>`}
@@ -2576,7 +2590,7 @@ function LancForm({row,onClose,onSaved,tenantId,categorias}){
   </${Modal}>`;
 }
 function Financeiro(){
-  const {tenantId,tenant}=useApp();
+  const {tenantId,tenant,settings}=useApp();
   const [rows,reload]=useRows('financeiro_lancamentos',{order:'vencimento',asc:false});
   const [categorias]=useRows('financeiro_categorias',{order:'nome',asc:true});
   const [ordAdiant]=useRows('ordens',{order:'numero',asc:false}); /* p/ adiantamentos e p/ o "A receber" (saldo das ordens) */
@@ -2622,7 +2636,7 @@ function Financeiro(){
       +'<tr><td style="color:#8a7e86">Saldo do dia</td><td style="text-align:right"><b>'+BRLraw(caixa.saldo)+'</b></td></tr>'
       +'</tbody></table>'
       +'<div class="kv" style="margin-top:30px"><span>Conferido por: __________________________</span><span>Data: ____/____/______</span></div>';
-    printDoc('Fechamento do dia', body, tenant?.nome);
+    printDoc('Fechamento do dia', body, tenant, settings);
   }
   return html`<${Shell} title="Financeiro">
     <div class="grid">
@@ -2678,7 +2692,7 @@ function Financeiro(){
 
 /* ========== RELATÓRIOS ========== */
 function Relatorios(){
-  const {tenant}=useApp();
+  const {tenant,settings}=useApp();
   const [data,setData]=useState(null);
   const [ini,setIni]=useState(monthStart()),[fim,setFim]=useState(todayISO());
   const load=useCallback(async()=>{
@@ -2709,14 +2723,14 @@ function Relatorios(){
       +'<table><thead><tr><th>#</th><th>Cliente</th><th>Serviço</th><th>Entrada</th><th class="r">Valor</th></tr></thead><tbody>'
       +rows.map(o=>'<tr><td>'+o.numero+'</td><td>'+esc(data.cn[o.cliente_id]||'—')+'</td><td>'+esc(o.descricao||'—')+'</td><td>'+fmtDate(o.data_entrada)+'</td><td class="r">'+BRLraw(o.valor)+'</td></tr>').join('')
       +'</tbody><tfoot><tr><td colspan="4">Total de entradas</td><td class="r">'+BRLraw(tot)+'</td></tr></tfoot></table>';
-    printDoc('Relatório de Entradas — '+periodo, body, tenant?.nome); };
+    printDoc('Relatório de Entradas — '+periodo, body, tenant, settings); };
   const printFinalizados=()=>{ const rows=data.perAll.filter(o=>o.status==='finalizado'||o.status==='entregue').sort((a,b)=>(a.entregue_em||'').localeCompare(b.entregue_em||''));
     const tot=rows.reduce((s,o)=>s+Number(o.valor||0),0);
     const body='<div class="kv"><span>Período: <b>'+periodo+'</b></span><span>Finalizados: <b>'+rows.length+'</b></span><span>Tempo médio: <b>'+(data.tempoMedio??'—')+' dias</b></span></div>'
       +'<table><thead><tr><th>#</th><th>Cliente</th><th>Serviço</th><th>Entrega</th><th class="r">Valor</th></tr></thead><tbody>'
       +rows.map(o=>'<tr><td>'+o.numero+'</td><td>'+esc(data.cn[o.cliente_id]||'—')+'</td><td>'+esc(o.descricao||'—')+'</td><td>'+(o.entregue_em?fmtDate(o.entregue_em.slice(0,10)):'—')+'</td><td class="r">'+BRLraw(o.valor)+'</td></tr>').join('')
       +'</tbody><tfoot><tr><td colspan="4">Total finalizado</td><td class="r">'+BRLraw(tot)+'</td></tr></tfoot></table>';
-    printDoc('Relatório de Finalizados — '+periodo, body, tenant?.nome); };
+    printDoc('Relatório de Finalizados — '+periodo, body, tenant, settings); };
   const printFaturamento=()=>{ const inR=l=>{ const d=l.pago_em||l.vencimento||''; return d>=data.ini&&d<=data.fim; };
     const rec=data.fin.filter(l=>l.tipo==='receita'&&l.pago&&inR(l)); const desp=data.fin.filter(l=>l.tipo==='despesa'&&l.pago&&inR(l));
     const tr=rec.reduce((s,l)=>s+Number(l.valor||0),0), td=desp.reduce((s,l)=>s+Number(l.valor||0),0);
@@ -2728,7 +2742,7 @@ function Relatorios(){
       +'<tr><td>Despesas pagas</td><td class="r">− '+BRLraw(td)+'</td></tr>'
       +'</tbody><tfoot><tr><td>Saldo do período</td><td class="r">'+BRLraw(tr-td)+'</td></tr></tfoot></table>'
       +(rec.length?('<h3 style="margin-top:18px">Receitas recebidas</h3><table><thead><tr><th>Descrição</th><th>Data</th><th class="r">Valor</th></tr></thead><tbody>'+rec.map(l=>'<tr><td>'+esc(l.descricao||'—')+'</td><td>'+fmtDate(l.pago_em||l.vencimento)+'</td><td class="r">'+BRLraw(l.valor)+'</td></tr>').join('')+'</tbody></table>'):'');
-    printDoc('Relatório de Faturamento — '+periodo, body, tenant?.nome); };
+    printDoc('Relatório de Faturamento — '+periodo, body, tenant, settings); };
   return html`<${Shell} title="Relatórios">
     <div class="bar">
       <div><label style=${{margin:'0 0 4px'}}>De</label><input type="date" value=${ini} onInput=${e=>setIni(e.target.value)}/></div>
@@ -2880,10 +2894,11 @@ function AteliePanel({tenant,role}){
   const set=(k,v)=>setSt(x=>({...x,[k]:v}));
   async function save(){ setBusy(true);
     const r1=await db.from('tenants').update({nome:nome.trim()}).eq('id',tenant.id);
-    const r2=await db.from('tenant_settings').upsert({tenant_id:tenant.id,subtitulo:st.subtitulo||null,telefone:st.telefone||null,whatsapp:st.whatsapp||null,email:st.email||null,cnpj:st.cnpj||null,endereco:(st.endereco||'').trim()||null});
+    const dados={subtitulo:st.subtitulo||null,telefone:st.telefone||null,whatsapp:st.whatsapp||null,email:st.email||null,cnpj:st.cnpj||null,endereco:(st.endereco||'').trim()||null};
+    const r2=await db.from('tenant_settings').upsert({tenant_id:tenant.id,...dados});
     setBusy(false);
     if(r1.error||r2.error){ toast('Erro: '+((r1.error||r2.error).message),'err'); return; }
-    tenant.nome=nome.trim(); if(settings) settings.endereco=(st.endereco||'').trim()||null; toast('Dados do ateliê salvos.','ok');
+    tenant.nome=nome.trim(); if(settings) Object.assign(settings,dados); /* impressões já saem com os dados novos, sem recarregar */ toast('Dados do ateliê salvos.','ok');
   }
   if(!st) return html`<div class="glass panel"><h3>Ateliê</h3><div class="hint">Carregando…</div></div>`;
   return html`<div class="glass panel"><h3>Ateliê</h3><p class="desc">Informações do seu ateliê (aparecem no sistema e nas impressões).</p>
@@ -4388,7 +4403,7 @@ function Ativar(){
       ${err&&html`<div class="err">${err}</div>`}
       ${okMsg&&html`<div style=${{background:'rgba(63,125,82,.12)',color:'#3f7d52',padding:'8px 10px',borderRadius:'8px',fontSize:'.85rem',marginBottom:'8px'}}>${okMsg}</div>`}
       <label>Nome de usuário</label>
-      <input type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="ex.: costureirasalvador" value=${usuario} onInput=${e=>setUsuario(e.target.value)} required/>
+      <input type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="ex.: mariasilva" value=${usuario} onInput=${e=>setUsuario(e.target.value)} required/>
       <label>Senha</label>
       <div class="field"><input type=${show?'text':'password'} placeholder="mín. 6 caracteres" value=${s1} onInput=${e=>setS1(e.target.value)} required/>
         <button type="button" class="toggle" onClick=${()=>setShow(v=>!v)}>${show?'ocultar':'mostrar'}</button></div>
