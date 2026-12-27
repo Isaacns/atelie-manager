@@ -308,6 +308,13 @@
   .gate-btn{border:0;cursor:pointer;background:var(--plum);color:#fff;font-weight:700;font-size:.96rem;padding:13px 26px;border-radius:11px;font-family:inherit;box-shadow:0 10px 26px rgba(94,58,86,.34)}
   .gate-btn:hover{background:var(--plum-2)}
   .gate-exit{display:block;margin:14px auto 0;background:0;border:0;font-size:.78rem;color:var(--muted);cursor:pointer;font-family:inherit}
+  .gate-exit+.gate-exit{margin-top:8px}
+  .gate-btn:disabled,.gate-bar .gb:disabled{opacity:.65;cursor:default}
+  .gate-card p b{overflow-wrap:anywhere}
+  .gate-aviso{margin:0 0 16px;padding:10px 12px;border-radius:10px;font-size:.84rem;line-height:1.4;color:#5a3d16;background:#fbf1dc;border:1px solid #f0d69a}
+  .gate-spin{width:26px;height:26px;border-radius:50%;border:3px solid rgba(255,255,255,.35);border-top-color:#fff}
+  @media (prefers-reduced-motion:no-preference){.gate-spin{animation:gateSpin 1s linear infinite}}
+  @keyframes gateSpin{to{transform:rotate(360deg)}}
   /* mobile nav */
   .menu-btn{display:none}
   .botnav{display:none}     /* barra de abas inferior — só aparece no mobile (≤820px) */
@@ -568,7 +575,7 @@ const html = htm.bind(createElement);
 const SUPABASE_URL = 'https://emyjzjadmxgbtmxnzazu.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVteWp6amFkbXhnYnRteG56YXp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxNTc4MzAsImV4cCI6MjA5NzczMzgzMH0.czJkQRNmGeWCt2fGiIxxssG0b9a7HEx2sDVLycaHVkI';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { db:{ schema:'atelie' } });
-window.APP_VERSION = '1.47.1'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
+window.APP_VERSION = '1.47.2'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
 
 /* ---------- PWA: instalável no desktop + auto-atualização ao abrir (§14.2) ----------
    Manifest gerado em runtime (Blob) para não criar 3º arquivo e manter white-label:
@@ -1255,6 +1262,9 @@ const go = p => { location.hash = p; };
 
 /* ---------- login ---------- */
 function Login(){
+  /* v1.47.2: volta do checkout num aparelho sem login. O parâmetro fica na URL de propósito:
+     depois de entrar, o BillingGate monta, lê o mesmo parâmetro e faz a conferência. */
+  const voltaCheckout=(/[?&]assinatura=(ok|cancelada)/.exec(location.search||'')||[])[1];
   const [usuario,setUsuario]=useState(''),[senha,setSenha]=useState(''),[show,setShow]=useState(false),[err,setErr]=useState(''),[busy,setBusy]=useState(false),[recuperar,setRecuperar]=useState(false);
   async function submit(e){ e.preventDefault(); setErr(''); setBusy(true);
     try{
@@ -1275,6 +1285,9 @@ function Login(){
     <div style=${{display:'grid',placeItems:'center',marginBottom:'10px'}}><${BrandLogo} size=${120}/></div>
     <h1 class="title">Bem-vinda de volta</h1>
     <div class="sub">Acesse o painel do seu ateliê.</div>
+    ${voltaCheckout&&html`<div class="gate-aviso" role="status">${voltaCheckout==='ok'
+      ?'Voltando do pagamento? Entre com a mesma conta que fez a assinatura para conferirmos a liberação do acesso.'
+      :'O pagamento não foi concluído. Entre na sua conta para assinar quando quiser.'}</div>`}
     <form onSubmit=${submit}>
       ${err&&html`<div class="err">${err}</div>`}
       <label>E-mail ou usuário</label>
@@ -4256,9 +4269,20 @@ function Router(){
 }
 
 /* ========== BILLING GATE (assinatura Stripe · reusa fin_assinaturas/criar-checkout) ========== */
+/* v1.47.2 — volta do checkout. O Stripe avisa o banco por conta própria e isso pode demorar: a volta
+   (?assinatura=ok) só diz que a pessoa saiu do checkout, NÃO que o acesso está ativo. Por isso
+   reconsultamos até o limite e só anunciamos sucesso com resposta real do banco. */
+const CONF_LIMITE=120000, CONF_CONSULTA_MAX=12000, CONF_VALIDADE=30*60000, SS_CONF='atelie_confirma_pg';
+const comLimite=(p,ms)=>{ let t; return Promise.race([p,new Promise((_,rej)=>{ t=setTimeout(()=>rej(new Error('tempo esgotado')),ms); })]).finally(()=>clearTimeout(t)); };
 function BillingGate({user}){
   const [st,setSt]=useState(null);
+  const [conf,setConf]=useState(null);      // null | 'verificando' | 'esgotou' | 'sem_resposta'
+  const [aviso,setAviso]=useState('');      // dentro do cartão: o toast fica atrás do bloqueio
+  const [abrindo,setAbrindo]=useState(false);
+  const abrindoRef=useRef(false), seq=useRef(0), rodada=useRef(0), timer=useRef(null);
+  /* Devolve {real,active,admin}: `real` = o banco respondeu de verdade (falha aberta não conta como pagamento). */
   const load=useCallback(async()=>{
+    const n=++seq.current, aplicar=v=>{ if(n===seq.current) setSt(v); }; // resposta atrasada não sobrescreve a mais nova
     try{
       const pub=(typeof db.schema==='function')?db.schema('public'):db;
       /* v1.43: acesso liberado pelo ATELIÊ (tenant), não pelo usuário individual. A função
@@ -4266,10 +4290,10 @@ function BillingGate({user}){
          está logado: membro ativo de um ateliê com assinatura ativa (dona OU funcionária) entra.
          FALHA ABERTA: se a checagem não responder (erro/sem dado), NÃO bloqueia — cliente pagante
          nunca trava por problema técnico. Sem depender mais de `current_period_end`. */
-      const [ent,cfg]=await Promise.all([
+      const [ent,cfg]=await comLimite(Promise.all([
         pub.rpc('atelie_billing_status'),
         pub.from('config').select('valor').eq('chave','atelie_billing').maybeSingle(),
-      ]);
+      ]),CONF_CONSULTA_MAX);
       const e=(ent&&!ent.error&&ent.data)?ent.data:null;
       const admin=e?!!e.is_admin:false;
       const status=e?(e.status||'none'):'erro';  // sem resposta => sentinela 'erro' (não bloqueia; só é comparado a 'past_due')
@@ -4280,31 +4304,77 @@ function BillingGate({user}){
       const created=(user&&user.created_at)?new Date(user.created_at):null;
       const graceLeft=created?Math.ceil((created.getTime()+GRACE*86400000-Date.now())/86400000):null;
       const graceValid=GRACE>0&&graceLeft!=null&&graceLeft>0;
-      setSt({admin,status,active,pastDue,graceLeft,graceValid,
+      aplicar({admin,status,active,pastDue,graceLeft,graceValid,
         blocked:!admin&&!active&&!pastDue&&!graceValid,
         priceLabel:billing.preco_label||'Plano mensal', priceId:billing.stripe_price_id||null, coupon:billing.coupon||null});
-    }catch(_){ setSt({admin:false,active:false,pastDue:false,graceValid:true,blocked:false}); } // falha aberta: nunca bloqueia
+      return {real:!!e&&status!=='erro', active, admin};
+    }catch(_){ aplicar({admin:false,active:false,pastDue:false,graceValid:true,blocked:false}); // falha aberta: nunca bloqueia
+      return {real:false, active:false, admin:false}; }
   },[user]);
+  const loadRef=useRef(load); loadRef.current=load;
+  const esquecerVolta=()=>{ try{ sessionStorage.removeItem(SS_CONF); }catch(_){} };
+  function pararConferencia(){ rodada.current++; clearTimeout(timer.current); }
+  function conferir(){
+    pararConferencia();
+    const minha=rodada.current, inicio=Date.now();
+    try{ sessionStorage.setItem(SS_CONF,JSON.stringify({uid:user&&user.id,t:inicio})); }catch(_){}
+    setAviso(''); setConf('verificando');
+    (async function tentar(){
+      const r=await loadRef.current();
+      if(minha!==rodada.current) return;
+      if(r.real&&r.active){
+        esquecerVolta(); setConf(null);
+        setSt(s=>s?{...s,active:true,blocked:false}:s);
+        toast(r.admin?'Conta de administração: o acesso é sempre liberado.':'Pagamento confirmado! Seu acesso está ativo.','ok');
+        return;
+      }
+      const passou=Date.now()-inicio;
+      if(passou>=CONF_LIMITE){ setConf(r.real?'esgotou':'sem_resposta'); return; }
+      timer.current=setTimeout(tentar, passou<30000?2500:6000);
+    })();
+  }
+  function encerrarConferencia(){ pararConferencia(); esquecerVolta(); setConf(null); }
+  function avisar(msg,tipo){ setAviso(msg); toast(msg,tipo); }
   useEffect(()=>{ load(); },[user]);
   useEffect(()=>{
-    const q=location.search||''; if(q.indexOf('assinatura=')<0) return;
-    const ok=/assinatura=ok/.test(q);
-    toast(ok?'Pagamento recebido! Ativando seu acesso…':'Checkout cancelado. Você pode assinar quando quiser.', ok?'ok':'');
-    try{ history.replaceState(null,'',location.origin+location.pathname+location.hash); }catch(_){}
-    if(ok){ [1500,4000,8000].forEach(ms=>setTimeout(load,ms)); }
+    const volta=(/[?&]assinatura=(ok|cancelada)/.exec(location.search||'')||[])[1];
+    if(volta){ try{ history.replaceState(null,'',location.origin+location.pathname+location.hash); }catch(_){} }
+    if(volta==='ok') conferir();
+    else if(volta==='cancelada'){ esquecerVolta(); avisar('Checkout cancelado. Você pode assinar quando quiser.',''); }
+    else{ // recarregou a página no meio da conferência (F5 ou versão nova): retoma
+      try{ const g=JSON.parse(sessionStorage.getItem(SS_CONF)||'null');
+        if(g&&user&&g.uid===user.id&&Date.now()-g.t<CONF_VALIDADE) conferir(); }catch(_){}
+    }
+    // "voltar" do navegador pode restaurar a página congelada com o botão ainda travado
+    const aoVoltar=ev=>{ if(ev.persisted){ abrindoRef.current=false; setAbrindo(false); } };
+    window.addEventListener('pageshow',aoVoltar);
+    return ()=>{ window.removeEventListener('pageshow',aoVoltar); pararConferencia(); };
   },[]);
   async function assinar(){
-    const { data:{ session } }=await db.auth.getSession();
-    if(!session){ toast('Sua sessão expirou. Entre novamente para assinar.','err'); return; }
-    const back=location.origin+location.pathname;
+    if(abrindoRef.current) return; // ref, não estado: o 2º clique chega antes do re-render
+    abrindoRef.current=true; setAbrindo(true); setAviso('');
+    let saindo=false;
     try{
-      const r=await fetch(SUPABASE_URL+'/functions/v1/criar-checkout',{ method:'POST',
+      const { data:{ session } }=await db.auth.getSession();
+      if(!session){ avisar('Sua sessão expirou. Entre novamente para assinar.','err'); return; }
+      const back=location.origin+location.pathname;
+      const j=await comLimite(fetch(SUPABASE_URL+'/functions/v1/criar-checkout',{ method:'POST',
         headers:{ 'Content-Type':'application/json','apikey':SUPABASE_ANON,'Authorization':'Bearer '+session.access_token },
-        body: JSON.stringify({ success_url:back+'?assinatura=ok', cancel_url:back+'?assinatura=cancelada', price_id:(st&&st.priceId)||undefined, coupon:(st&&st.coupon)||undefined }) });
-      const j=await r.json().catch(()=>({}));
-      if(j&&j.url) location.href=j.url; else toast('Não foi possível abrir o checkout'+(j&&j.error?': '+j.error:'.'),'err');
-    }catch(_){ toast('Falha ao iniciar assinatura. Tente novamente.','err'); }
+        body: JSON.stringify({ success_url:back+'?assinatura=ok', cancel_url:back+'?assinatura=cancelada', price_id:(st&&st.priceId)||undefined, coupon:(st&&st.coupon)||undefined }) })
+        .then(r=>r.json().catch(()=>({}))),30000);
+      if(j&&j.url){ saindo=true; location.href=j.url; }
+      else avisar('Não foi possível abrir o checkout'+(j&&j.error?': '+j.error:'.'),'err');
+    }catch(_){ avisar('Falha ao iniciar assinatura. Tente novamente.','err'); }
+    finally{ if(!saindo){ abrindoRef.current=false; setAbrindo(false); } } // saindo: segue travado até a página trocar
   }
+  const email=(user&&user.email)||'';
+  if(conf&&!(st&&st.blocked)) return html`<div class="gate-bar info" role="status">
+    <span class="gd"></span>
+    ${conf==='verificando'?html`<span>Confirmando seu pagamento… Você pode continuar usando o sistema.</span>`:html`<${Fragment}>
+      <span>${conf==='sem_resposta'?'Não conseguimos conferir seu pagamento agora. Seu acesso continua liberado.':'Seu pagamento ainda não foi confirmado. Se você já pagou, não pague de novo: aguarde alguns minutos e verifique.'}</span>
+      <button class="gb" onClick=${conferir}>Verificar de novo</button>
+      <button class="gb" onClick=${encerrarConferencia}>Fechar</button></${Fragment}>`}
+  </div>`;
   if(!st) return null;
   const showBanner=!st.admin&&!st.active&&(st.pastDue||(st.graceValid&&!st.blocked));
   const lock=html`<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
@@ -4312,15 +4382,33 @@ function BillingGate({user}){
     ${showBanner&&html`<div class=${'gate-bar '+(st.pastDue?'':'info')}>
       <span class="gd"></span>
       <span>${st.pastDue?'Pagamento pendente — regularize para manter o acesso.':'Ative sua assinatura para manter o acesso completo ao sistema.'}</span>
-      <button class="gb" onClick=${assinar}>${st.pastDue?'Regularizar':'Assinar'}</button>
+      <button class="gb" disabled=${abrindo} onClick=${assinar}>${abrindo?'Abrindo pagamento…':st.pastDue?'Regularizar':'Assinar'}</button>
     </div>`}
-    ${st.blocked&&html`<div class="gate-ov">
+    ${st.blocked&&conf&&html`<div class="gate-ov">
+      <div class="gate-card" role="status">
+        <div class="gate-ring">${conf==='verificando'?html`<div class="gate-spin"></div>`:lock}</div>
+        ${conf==='verificando'?html`<${Fragment}>
+          <h3>Confirmando seu pagamento…</h3>
+          <p>Costuma levar alguns segundos. Deixe esta tela aberta: o acesso abre sozinho assim que a confirmação chegar.</p>
+        </${Fragment}>`:html`<${Fragment}>
+          <h3>Ainda não confirmamos</h3>
+          <p>Se você já pagou, não pague de novo. Aguarde alguns minutos e verifique outra vez.</p>
+          ${email&&html`<p>Você entrou como <b>${email}</b>. Confira se esta é a conta do ateliê que assinou.</p>`}
+          <button class="gate-btn" onClick=${conferir}>Verificar de novo</button>
+          <button class="gate-exit" onClick=${encerrarConferencia}>Ainda não paguei</button>
+          <button class="gate-exit" onClick=${()=>{ encerrarConferencia(); db.auth.signOut(); }}>Sair da conta</button>
+        </${Fragment}>`}
+      </div>
+    </div>`}
+    ${st.blocked&&!conf&&html`<div class="gate-ov">
       <div class="gate-card">
         <div class="gate-ring">${lock}</div>
         <div class="gate-price">${st.priceLabel}</div>
         <h3>Assine para acessar</h3>
         <p>Seu acesso ao Ateliê Manager está pausado. Reative em segundos — seus dados continuam salvos e voltam exatamente como estavam.</p>
-        <button class="gate-btn" onClick=${assinar}>Assinar agora</button>
+        ${aviso&&html`<div class="gate-aviso" role="alert">${aviso}</div>`}
+        <button class="gate-btn" disabled=${abrindo} onClick=${assinar}>${abrindo?'Abrindo pagamento…':'Assinar agora'}</button>
+        <button class="gate-exit" disabled=${abrindo} onClick=${conferir}>Já paguei, verificar acesso</button>
         <button class="gate-exit" onClick=${()=>db.auth.signOut()}>Sair da conta</button>
       </div>
     </div>`}
