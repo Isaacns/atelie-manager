@@ -568,7 +568,7 @@ const html = htm.bind(createElement);
 const SUPABASE_URL = 'https://emyjzjadmxgbtmxnzazu.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVteWp6amFkbXhnYnRteG56YXp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxNTc4MzAsImV4cCI6MjA5NzczMzgzMH0.czJkQRNmGeWCt2fGiIxxssG0b9a7HEx2sDVLycaHVkI';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { db:{ schema:'atelie' } });
-window.APP_VERSION = '1.47.1'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
+window.APP_VERSION = '1.47.3'; /* §14.2: nunca const — precisa ser lida como window.APP_VERSION mesmo de outro escopo. Ao bumpar, bumpar TAMBÉM o CACHE do web/sw.js. */
 
 /* ---------- PWA: instalável no desktop + auto-atualização ao abrir (§14.2) ----------
    Manifest gerado em runtime (Blob) para não criar 3º arquivo e manter white-label:
@@ -1106,6 +1106,32 @@ function qd(res, contexto){
   }
   return res.data;
 }
+/* ========== LEITURA COMPLETA (v1.47.3) ==========
+   PostgREST entrega no máximo 1000 linhas por pedido e NÃO avisa que cortou: toda tela que soma ou
+   lista tudo busca por aqui, em páginas, até acabar. Se uma página falhar, devolve só o erro — nunca
+   as linhas parciais, porque total parcial parece certo e está errado.
+   `montar` recria a consulta a cada página e a ordenação PRECISA terminar em .order('id'): sem um
+   desempate único o banco pode repetir ou pular linhas entre páginas. Com `id` no select, uma linha
+   repetida (registro criado por outra pessoa no meio da leitura) é descartada. */
+const PAGINA=1000;
+async function lerTudo(montar){
+  const out=[], vistos=new Set();
+  for(let i=0;;i+=PAGINA){
+    const {data,error}=await montar().range(i,i+PAGINA-1);
+    if(error) return {data:null,error};
+    for(const l of (data||[])){ if(l.id!=null){ if(vistos.has(l.id)) continue; vistos.add(l.id); } out.push(l); }
+    if((data||[]).length<PAGINA) return {data:out,error:null};
+  }
+}
+/* Mesma leitura, já com o aviso padrão de erro (null = falhou). */
+const todasAsLinhas = async (montar, contexto) => qd(await lerTudo(montar), contexto);
+/* Busca por lista de ids em lotes: centenas de ids num pedido só estouram o tamanho da URL. */
+async function lerPorIds(ids, montar){
+  const lotes=[]; for(let i=0;i<ids.length;i+=100) lotes.push(ids.slice(i,i+100));
+  const rs=await Promise.all(lotes.map(l=>lerTudo(()=>montar(l))));
+  const falha=rs.find(x=>x.error);
+  return falha ? {data:null,error:falha.error} : {data:rs.flatMap(x=>x.data),error:null};
+}
 /* Rede de segurança: registra falhas não tratadas no console (sem alarmar a usuária
    com falsos positivos de fetch abortado, gráficos, etc.). Serve para diagnóstico. */
 if(typeof window!=='undefined' && !window.__vzErrHook){
@@ -1234,6 +1260,10 @@ function Modal({title,onClose,children,footer,wide,fixo}){
     </div></div>`;
 }
 const Empty = ({icon=I.box,title,children}) => html`<div class="empty"><${Ic} d=${icon} cls="em"/><h4>${title}</h4><div>${children}</div></div>`;
+/* Leitura incompleta: no lugar dos números, nunca junto com eles. */
+const FalhaCarga = ({onRetry}) => html`<div class="glass panel" role="alert"><${Empty} icon=${I.alert} title="Não foi possível carregar tudo">
+  Para não mostrar um total errado, os dados desta tela ficaram de fora. Verifique a internet e tente de novo.
+  <div style=${{marginTop:'12px'}}><button class="btn pri" onClick=${onRetry}><${Ic} d=${I.refresh}/>Tentar de novo</button></div></${Empty}></div>`;
 function Confirm({text,onYes,onClose,danger}){
   const [busy,setBusy]=useState(false);
   return html`<${Modal} title="Confirmar" onClose=${onClose} footer=${html`<${Fragment}>
@@ -1400,7 +1430,7 @@ function useColegas(){
 }
 function AlertsBell(){
   const [open,setOpen]=useState(false);
-  const [al,setAl]=useState({late:[],low:[],hoje:[],paradas:[]});
+  const [al,setAl]=useState({late:[],low:[],hoje:[],paradas:[],erro:false});
   const upd=useUpdate(); // mesmo estado único do VersionGate: aviso de atualização entra aqui também
   const {role,isAdmin,tenant}=useApp();
   const podeOS=podeEditar(role,'ordens');
@@ -1408,10 +1438,11 @@ function AlertsBell(){
   const veOrdens=rotaPermitida('ordens',role,isAdmin), veEstoque=rotaPermitida('estoque',role,isAdmin);
   useEffect(()=>{ (async()=>{
     const [rOs,rPr]=await Promise.all([
-      veOrdens ? db.from('ordens').select('id,numero,descricao,status,prazo,prazo_turno,data_entrada,dias_previstos,data_prova,prova_turno,entregue_em,cliente_id') : Promise.resolve({data:[]}),
-      veEstoque ? db.from('estoque_produtos').select('id,nome,quantidade,quantidade_minima,unidade') : Promise.resolve({data:[]}),
+      veOrdens ? lerTudo(()=>db.from('ordens').select('id,numero,descricao,status,prazo,prazo_turno,data_entrada,dias_previstos,data_prova,prova_turno,entregue_em,cliente_id').order('numero',{ascending:true}).order('id',{ascending:true})) : Promise.resolve({data:[]}),
+      veEstoque ? lerTudo(()=>db.from('estoque_produtos').select('id,nome,quantidade,quantidade_minima,unidade').order('nome',{ascending:true}).order('id',{ascending:true})) : Promise.resolve({data:[]}),
     ]);
     const os=qd(rOs,'os alertas de prazo')||[], pr=qd(rPr,'os alertas de estoque')||[];
+    let erro=!!(rOs.error||rPr.error);
     /* v1.45: entregas e provas de HOJE (as atrasadas já vêm em "late"). Mesma regra dos cartões da Agenda. */
     const hj=agYmd(new Date());
     const hoje=cartoesDasOrdens(os,{},hj,hj,hj).filter(c=>c.tipo==='entrega'||c.tipo==='prova'||c.tipo==='pronta');
@@ -1425,9 +1456,10 @@ function AlertsBell(){
     let paradas=[];
     if(prontas.length){
       const [rH,rC]=await Promise.all([
-        db.from('ordem_status_history').select('ordem_id,para,criado_em').in('ordem_id',prontas.map(o=>o.id)).order('criado_em',{ascending:false}),
-        db.from('clientes').select('id,nome,whatsapp').in('id',[...new Set(prontas.map(o=>o.cliente_id).filter(Boolean))]),
+        lerPorIds(prontas.map(o=>o.id), l=>db.from('ordem_status_history').select('id,ordem_id,para,criado_em').in('ordem_id',l).order('criado_em',{ascending:false}).order('id',{ascending:true})),
+        lerPorIds([...new Set(prontas.map(o=>o.cliente_id).filter(Boolean))], l=>db.from('clientes').select('id,nome,whatsapp').in('id',l).order('id',{ascending:true})),
       ]);
+      erro=erro||!!(rH.error||rC.error);
       const desde={}, fechado={};
       for(const h of (qd(rH,'o histórico das peças prontas')||[])){   // do mais recente para o mais antigo
         if(fechado[h.ordem_id]) continue;
@@ -1440,7 +1472,7 @@ function AlertsBell(){
     }
     const idsParadas=new Set(paradas.map(x=>x.o.id));
     const late=os.filter(o=>isLate(o)&&!idsParadas.has(o.id));
-    setAl({ late, low:pr.filter(p=>Number(p.quantidade)<=Number(p.quantidade_minima)), hoje, paradas });
+    setAl({ late, low:pr.filter(p=>Number(p.quantidade)<=Number(p.quantidade_minima)), hoje, paradas, erro });
   })(); },[]);
   const waPronta=x=>'https://wa.me/55'+onlyDigits(x.c.whatsapp)+'?text='+encodeURIComponent('Olá '+(x.c.nome||'').split(' ')[0]+'! Seu serviço'+(x.o.descricao?' ("'+x.o.descricao+'")':'')+' está pronto e esperando por você aqui no ateliê. 🧵 — '+(tenant?.nome||''));
   const temUpdate=!!upd.nova, escalar=temUpdate&&updateEscalando();
@@ -1449,7 +1481,8 @@ function AlertsBell(){
     <button class="btn ghost sm" style=${{position:'relative'}} title="Avisos" onClick=${()=>setOpen(o=>!o)}><${Ic} d=${I.bell}/>${n>0&&html`<span class="bell-badge">${n}</span>`}</button>
     ${open&&html`<div class="pop">
       <div class="pop-h">Avisos ${n>0?'('+n+')':''}</div>
-      ${n===0&&html`<div class="pop-empty">Tudo em dia ✓</div>`}
+      ${al.erro&&html`<div class="pop-empty">Não foi possível conferir todos os avisos. Recarregue a página.</div>`}
+      ${n===0&&!al.erro&&html`<div class="pop-empty">Tudo em dia ✓</div>`}
       ${temUpdate&&html`<button class="pop-it" key="upd" disabled=${upd.trabalhando} onClick=${()=>dispararAtualizacao()}>
         <span class="pi-ic upd"><${Ic} d=${I.refresh}/></span><span><b>${escalar?'Vamos forçar a atualização':'Nova atualização disponível'}</b><br/><span class="muted">${upd.trabalhando?'Atualizando…':(escalar?'Toque para forçar — o aviso só some quando a versão atualizar.':'Toque em “'+('Atualizar agora')+'” para ir para a versão '+upd.nova+'.')}</span></span>
         <span style=${{marginLeft:'auto',alignSelf:'center',flex:'0 0 auto',background:'linear-gradient(135deg,var(--plum,#5e3a56),var(--violet,#8e2cb0))',color:'#fff',fontWeight:700,fontSize:'.72rem',borderRadius:'8px',padding:'6px 10px',whiteSpace:'nowrap',opacity:upd.trabalhando?.7:1}}>${upd.trabalhando?'…':(escalar?'Forçar':'Atualizar agora')}</span></button>`}
@@ -1723,15 +1756,15 @@ function Shell({title,children}){
 
 /* ---------- data hook ---------- */
 function useRows(table, {order='created_at', asc=false, select='*', deps=[]}={}){
-  const [rows,setRows]=useState(null); const [n,setN]=useState(0);
+  const [rows,setRows]=useState(null); const [n,setN]=useState(0); const [erro,setErro]=useState(false);
   const reload=useCallback(()=>setN(x=>x+1),[]);
   useEffect(()=>{ let live=true; (async()=>{
-    setRows(null);
-    let q=db.from(table).select(select); if(order) q=q.order(order,{ascending:asc});
-    const {data,error}=await q; if(!live) return;
-    if(error){ toast('Erro ao carregar: '+error.message,'err'); setRows([]); } else setRows(data||[]);
+    setRows(null); setErro(false);
+    const {data,error}=await lerTudo(()=>{ let q=db.from(table).select(select); if(order) q=q.order(order,{ascending:asc}); return q.order('id',{ascending:true}); });
+    if(!live) return;
+    if(error){ toast('Erro ao carregar: '+error.message,'err'); setErro(true); } else setRows(data); /* erro: rows fica null, não [] (que viraria total R$ 0,00) */
   })(); return ()=>{live=false;}; },[table,n,...deps]);
-  return [rows,reload];
+  return [rows,reload,erro];
 }
 
 /* ========== DASHBOARD ========== */
@@ -1770,17 +1803,19 @@ function SaudacaoDiaria(){
 }
 function Dashboard(){
   const {tenant,profile,role,isAdmin}=useApp();
-  const [k,setK]=useState(null);
+  const [k,setK]=useState(null),[erro,setErro]=useState(false),[vez,setVez]=useState(0);
   useEffect(()=>{ (async()=>{
+    setErro(false);
     const [cli,ord,rec] = await Promise.all([
-      db.from('clientes').select('id,nome,nascimento,whatsapp'),
-      db.from('ordens').select('id,status,valor,valor_pago,prazo,prazo_turno,data_entrada,dias_previstos,entregue_em,descricao,cliente_id,numero,data_prova,prova_turno'),
-      db.from('financeiro_lancamentos').select('valor,tipo,pago,pago_em'),
+      lerTudo(()=>db.from('clientes').select('id,nome,nascimento,whatsapp').order('nome',{ascending:true}).order('id',{ascending:true})),
+      lerTudo(()=>db.from('ordens').select('id,status,valor,valor_pago,prazo,prazo_turno,data_entrada,dias_previstos,entregue_em,descricao,cliente_id,numero,data_prova,prova_turno').order('numero',{ascending:true}).order('id',{ascending:true})),
+      lerTudo(()=>db.from('financeiro_lancamentos').select('id,valor,tipo,pago,pago_em,vencimento').order('created_at',{ascending:true}).order('id',{ascending:true})),
     ]);
     const clientesRows=qd(cli,'as clientes')||[];
     const aniversariantes=clientesRows.filter(bdayThisMonth).sort((a,b)=>bdayDay(a)-bdayDay(b));
     const os=qd(ord,'as ordens de serviço')||[];
-    qd(rec,'os lançamentos financeiros'); // avisa se falhar; o cálculo abaixo já tolera vazio
+    qd(rec,'os lançamentos financeiros'); // avisa se falhar
+    if(cli.error||ord.error||(rec.error&&rotaPermitida('financeiro',role,isAdmin))){ setErro(true); return; } // sem indicador parcial
     const abertas=os.filter(o=>ACTIVE.includes(o.status));
     const atrasadas=os.filter(isLate);
     const ms=monthStart();
@@ -1809,7 +1844,8 @@ function Dashboard(){
       .sort((a,b)=>(OS_ORDEM_TIPO[a.tipo]??5)-(OS_ORDEM_TIPO[b.tipo]??5) || AG_PERIODOS.findIndex(p=>p[0]===a.periodo)-AG_PERIODOS.findIndex(p=>p[0]===b.periodo));
     setK({hojeAt, clientes:clientesRows.length, abertas:abertas.length, atrasadas:atrasadas.length, recMes, aExecutar, doneM:doneM.length, tempoMedio, topServ, aniversariantes, chart, agenda,
       recent:[...os].sort((a,b)=>(b.numero||0)-(a.numero||0)).slice(0,6)});
-  })(); },[]);
+  })(); },[vez]);
+  if(erro) return html`<${Shell} title="Início"><${FalhaCarga} onRetry=${()=>setVez(v=>v+1)}/></${Shell}>`;
   if(!k) return html`<div class="hint">Carregando indicadores…</div>`;
   return html`<${Shell} title="Início">
     <${SaudacaoDiaria}/>
@@ -1934,11 +1970,12 @@ function ClienteForm({row,onClose,onSaved,tenantId}){
 }
 function Clientes(){
   const {tenantId,role}=useApp(); const pode=podeEditar(role,'clientes');
-  const [rows,reload]=useRows('clientes',{order:'nome',asc:true});
+  const [rows,reload,erro]=useRows('clientes',{order:'nome',asc:true});
   const [q,setQ]=useState(''),[edit,setEdit]=useState(null),[del,setDel]=useState(null);
   const filtered=useMemo(()=>{ if(!rows) return null; const s=q.toLowerCase();
     const dq=onlyDigits(q);
     return rows.filter(c=>{ if(!s) return true; return (c.nome||'').toLowerCase().includes(s) || (!!dq&&onlyDigits(c.telefone).includes(dq)) || (!!dq&&onlyDigits(c.cpf).includes(dq)); }); },[rows,q]);
+  if(erro) return html`<${Shell} title="Clientes"><${FalhaCarga} onRetry=${reload}/></${Shell}>`;
   return html`<${Shell} title="Clientes">
     <div class="bar">
       <div class="search"><input placeholder="Buscar por nome, telefone ou CPF…" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
@@ -1963,14 +2000,16 @@ function Clientes(){
 }
 function ClienteDetail({id}){
   const {tenantId,role}=useApp(); const pode=podeEditar(role,'clientes');
-  const [c,setC]=useState(null),[os,setOs]=useState(null),[edit,setEdit]=useState(false);
+  const [c,setC]=useState(null),[os,setOs]=useState(null),[erro,setErro]=useState(false),[edit,setEdit]=useState(false);
   const load=useCallback(async()=>{
     setC(qd(await db.from('clientes').select('*').eq('id',id).maybeSingle(), 'a cliente'));
-    setOs(qd(await db.from('ordens').select('*').eq('cliente_id',id).order('numero',{ascending:false}), 'o histórico de serviços') || []);
+    const h=await todasAsLinhas(()=>db.from('ordens').select('*').eq('cliente_id',id).order('numero',{ascending:false}).order('id',{ascending:true}), 'o histórico de serviços');
+    setOs(h); setErro(!h);
   },[id]);
   useEffect(()=>{load();},[id]);
   if(c===null) return html`<${Shell} title="Cliente"><div class="hint">Carregando…</div></${Shell}>`;
   if(!c) return html`<${Shell} title="Cliente"><${Empty} title="Cliente não encontrado"><button class="link" onClick=${()=>go('/clientes')}>Voltar</button></${Empty}></${Shell}>`;
+  if(erro) return html`<${Shell} title="Cliente"><${FalhaCarga} onRetry=${load}/></${Shell}>`;
   const total=(os||[]).reduce((a,o)=>a+Number(o.valor||0),0);
   const done=(os||[]).filter(o=>o.status==='entregue'||o.status==='finalizado').length;
   return html`<${Shell} title="Cliente">
@@ -2152,7 +2191,7 @@ function OrdemForm({row,onClose,onSaved,tenantId,clientes,servicos,usuarios=[]})
 function Ordens(){
   const {tenantId,role,uid}=useApp(); const pode=podeEditar(role,'ordens'), comValor=verValores(role);
   const hash=useHash(); const initF=new URLSearchParams((hash.split('?')[1]||'')).get('f')||'todas';
-  const [rows,reload]=useRows('ordens',{order:'numero',asc:false});
+  const [rows,reload,erro]=useRows('ordens',{order:'numero',asc:false});
   const [clientes]=useRows('clientes',{order:'nome',asc:true});
   const [servicos]=useRows('servicos',{order:'nome',asc:true});
   const colegas=useColegas(); const usuarios=useMemo(()=>(colegas||[]).filter(u=>!u.suporte),[colegas]);
@@ -2171,6 +2210,7 @@ function Ordens(){
       if(s){ const nm=(cliName[o.cliente_id]||'').toLowerCase(); return (o.descricao||'').toLowerCase().includes(s)||nm.includes(s)||String(o.numero).includes(s); }
       return true; }); },[rows,q,filt,cliName,uid]);
   const totalSaldo=useMemo(()=>(rows||[]).filter(aReceberConta).reduce((a,o)=>a+pagInfo(o).saldo,0),[rows]);
+  if(erro) return html`<${Shell} title="Ordens de serviço"><${FalhaCarga} onRetry=${reload}/></${Shell}>`;
   return html`<${Shell} title="Ordens de serviço">
     <div class="bar">
       <div class="search"><input placeholder="Buscar por #, cliente ou serviço…" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
@@ -2458,8 +2498,9 @@ function ServicoForm({row,onClose,onSaved,tenantId}){
 }
 function Servicos(){
   const {tenantId,role}=useApp(); const pode=podeEditar(role,'servicos');
-  const [rows,reload]=useRows('servicos',{order:'nome',asc:true});
+  const [rows,reload,erro]=useRows('servicos',{order:'nome',asc:true});
   const [edit,setEdit]=useState(null),[del,setDel]=useState(null);
+  if(erro) return html`<${Shell} title="Serviços"><${FalhaCarga} onRetry=${reload}/></${Shell}>`;
   return html`<${Shell} title="Serviços">
     <div class="bar"><div class="search"><div class="hint" style=${{margin:0}}>Catálogo padrão para agilizar a criação de OS e alimentar os relatórios.</div></div>
       ${pode&&html`<button class="btn pri" onClick=${()=>setEdit({})}><${Ic} d=${I.plus}/>Novo serviço</button>`}</div>
@@ -2518,11 +2559,12 @@ function MovForm({produto,onClose,onSaved,tenantId}){
 }
 function Estoque(){
   const {tenantId,role}=useApp(); const pode=podeEditar(role,'estoque');
-  const [rows,reload]=useRows('estoque_produtos',{order:'nome',asc:true});
+  const [rows,reload,erro]=useRows('estoque_produtos',{order:'nome',asc:true});
   const [q,setQ]=useState(''),[edit,setEdit]=useState(null),[mov,setMov]=useState(null),[del,setDel]=useState(null),[low,setLow]=useState(false);
   const filtered=useMemo(()=>{ if(!rows) return null; const s=q.toLowerCase();
     return rows.filter(p=>(!s||(p.nome||'').toLowerCase().includes(s)||(p.categoria||'').toLowerCase().includes(s))&&(!low||Number(p.quantidade)<=Number(p.quantidade_minima))); },[rows,q,low]);
   const lowCount=(rows||[]).filter(p=>Number(p.quantidade)<=Number(p.quantidade_minima)).length;
+  if(erro) return html`<${Shell} title="Estoque"><${FalhaCarga} onRetry=${reload}/></${Shell}>`;
   return html`<${Shell} title="Estoque">
     <div class="bar">
       <div class="search"><input placeholder="Buscar item ou categoria…" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
@@ -2577,9 +2619,9 @@ function LancForm({row,onClose,onSaved,tenantId,categorias}){
 }
 function Financeiro(){
   const {tenantId,tenant}=useApp();
-  const [rows,reload]=useRows('financeiro_lancamentos',{order:'vencimento',asc:false});
+  const [rows,reload,erro]=useRows('financeiro_lancamentos',{order:'vencimento',asc:false});
   const [categorias]=useRows('financeiro_categorias',{order:'nome',asc:true});
-  const [ordAdiant]=useRows('ordens',{order:'numero',asc:false}); /* p/ adiantamentos e p/ o "A receber" (saldo das ordens) */
+  const [ordAdiant,reloadOrd,erroOrd]=useRows('ordens',{order:'numero',asc:false}); /* p/ adiantamentos e p/ o "A receber" (saldo das ordens) */
   const [filt,setFilt]=useState('todas'),[edit,setEdit]=useState(null),[del,setDel]=useState(null);
   const catName=useMemo(()=>Object.fromEntries((categorias||[]).map(c=>[c.id,c.nome])),[categorias]);
   const ms=monthStart();
@@ -2624,24 +2666,26 @@ function Financeiro(){
       +'<div class="kv" style="margin-top:30px"><span>Conferido por: __________________________</span><span>Data: ____/____/______</span></div>';
     printDoc('Fechamento do dia', body, tenant?.nome);
   }
+  if(erro||erroOrd) return html`<${Shell} title="Financeiro"><${FalhaCarga} onRetry=${()=>{ if(erro) reload(); if(erroOrd) reloadOrd(); }}/></${Shell}>`;
   return html`<${Shell} title="Financeiro">
     <div class="grid">
-      <div class="glass kpi ok" style=${{cursor:'default'}} title=${aExecutar>0?('Regime de caixa. Adiantamentos a executar: '+BRL(aExecutar)):'Regime de caixa.'}><div class="n" style=${{fontSize:'1.5rem'}}>${BRL(kpis.rec)}</div><div class="l">Recebido no mês${aExecutar>0?html`<span style=${{display:'block',fontSize:'.72rem',opacity:.85}}>inclui adiantamentos</span>`:''}</div></div>
-      <div class="glass kpi" style=${{cursor:'default'}}><div class="n" style=${{fontSize:'1.5rem',color:'var(--danger)'}}>${BRL(kpis.desp)}</div><div class="l">Pago no mês</div></div>
-      <div class="glass kpi" style=${{cursor:'default'}}><div class="n" style=${{fontSize:'1.5rem',color:kpis.saldo>=0?'var(--ok)':'var(--danger)'}}>${BRL(kpis.saldo)}</div><div class="l">Saldo do mês</div></div>
-      <button class="glass kpi warn" onClick=${()=>go('/ordens?f=receber')} title="Ordens em aberto, prontas, com sinal ou fiado — clique para ver a lista"><div class="n" style=${{fontSize:'1.5rem'}}>${BRL(aReceberOrdens)}</div><div class="l">A receber (ordens)</div></button>
+      <div class="glass kpi ok" style=${{cursor:'default'}} title=${aExecutar>0?('Regime de caixa. Adiantamentos a executar: '+BRL(aExecutar)):'Regime de caixa.'}><div class="n" style=${{fontSize:'1.5rem'}}>${rows?BRL(kpis.rec):'…'}</div><div class="l">Recebido no mês${aExecutar>0?html`<span style=${{display:'block',fontSize:'.72rem',opacity:.85}}>inclui adiantamentos</span>`:''}</div></div>
+      <div class="glass kpi" style=${{cursor:'default'}}><div class="n" style=${{fontSize:'1.5rem',color:'var(--danger)'}}>${rows?BRL(kpis.desp):'…'}</div><div class="l">Pago no mês</div></div>
+      <div class="glass kpi" style=${{cursor:'default'}}><div class="n" style=${{fontSize:'1.5rem',color:kpis.saldo>=0?'var(--ok)':'var(--danger)'}}>${rows?BRL(kpis.saldo):'…'}</div><div class="l">Saldo do mês</div></div>
+      <button class="glass kpi warn" onClick=${()=>go('/ordens?f=receber')} title="Ordens em aberto, prontas, com sinal ou fiado — clique para ver a lista"><div class="n" style=${{fontSize:'1.5rem'}}>${ordAdiant?BRL(aReceberOrdens):'…'}</div><div class="l">A receber (ordens)</div></button>
     </div>
     <div class="glass panel" style=${{marginTop:'18px'}}>
       <div style=${{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',flexWrap:'wrap'}}>
         <div><h3>Fechamento do dia</h3><p class="desc">O que entrou e saiu hoje, ${fmtDate(hoje)}.</p></div>
-        <button class="btn sm" onClick=${imprimirFechamento}><${Ic} d=${I.print}/>Imprimir</button>
+        <button class="btn sm" disabled=${!rows} onClick=${imprimirFechamento}><${Ic} d=${I.print}/>Imprimir</button>
       </div>
       <div class="f3" style=${{gap:'12px',marginTop:'6px'}}>
-        <div><div class="muted" style=${{fontSize:'.74rem'}}>Entrou hoje</div><div class="b" style=${{fontSize:'1.15rem',color:'var(--ok)'}}>${BRL(caixa.entrou)}</div></div>
-        <div><div class="muted" style=${{fontSize:'.74rem'}}>Saiu hoje</div><div class="b" style=${{fontSize:'1.15rem',color:'var(--danger)'}}>${BRL(caixa.saiu)}</div></div>
-        <div><div class="muted" style=${{fontSize:'.74rem'}}>Saldo do dia</div><div class="b" style=${{fontSize:'1.15rem',color:caixa.saldo>=0?'var(--ok)':'var(--danger)'}}>${BRL(caixa.saldo)}</div></div>
+        <div><div class="muted" style=${{fontSize:'.74rem'}}>Entrou hoje</div><div class="b" style=${{fontSize:'1.15rem',color:'var(--ok)'}}>${rows?BRL(caixa.entrou):'…'}</div></div>
+        <div><div class="muted" style=${{fontSize:'.74rem'}}>Saiu hoje</div><div class="b" style=${{fontSize:'1.15rem',color:'var(--danger)'}}>${rows?BRL(caixa.saiu):'…'}</div></div>
+        <div><div class="muted" style=${{fontSize:'.74rem'}}>Saldo do dia</div><div class="b" style=${{fontSize:'1.15rem',color:caixa.saldo>=0?'var(--ok)':'var(--danger)'}}>${rows?BRL(caixa.saldo):'…'}</div></div>
       </div>
-      ${caixa.itens.length===0
+      ${!rows? html`<div class="muted" style=${{fontSize:'.85rem',marginTop:'10px'}}>Carregando…</div>`
+        : caixa.itens.length===0
         ? html`<div class="muted" style=${{fontSize:'.85rem',marginTop:'10px'}}>Nenhum movimento hoje.</div>`
         : html`<div class="tblwrap" style=${{marginTop:'12px'}}><table class="tbl tbl-cards">
             <thead><tr><th>Movimento</th><th class="r">Valor</th></tr></thead>
@@ -2679,16 +2723,17 @@ function Financeiro(){
 /* ========== RELATÓRIOS ========== */
 function Relatorios(){
   const {tenant}=useApp();
-  const [data,setData]=useState(null);
+  const [data,setData]=useState(null),[erro,setErro]=useState(false);
   const [ini,setIni]=useState(monthStart()),[fim,setFim]=useState(todayISO());
   const load=useCallback(async()=>{
-    setData(null);
+    setData(null); setErro(false);
     const [rOs,rCli,rFin]=await Promise.all([
-      db.from('ordens').select('*'),
-      db.from('clientes').select('id,nome'),
-      db.from('financeiro_lancamentos').select('tipo,valor,pago,pago_em,descricao,vencimento'),
+      lerTudo(()=>db.from('ordens').select('*').order('numero',{ascending:true}).order('id',{ascending:true})),
+      lerTudo(()=>db.from('clientes').select('id,nome').order('nome',{ascending:true}).order('id',{ascending:true})),
+      lerTudo(()=>db.from('financeiro_lancamentos').select('id,tipo,valor,pago,pago_em,descricao,vencimento').order('created_at',{ascending:true}).order('id',{ascending:true})),
     ]);
     const os=qd(rOs,'as ordens')||[], cli=qd(rCli,'as clientes')||[], fin=qd(rFin,'o financeiro')||[];
+    if(rOs.error||rCli.error||rFin.error){ setErro(true); return; }
     const cn=Object.fromEntries((cli||[]).map(c=>[c.id,c.nome]));
     const inRange=o=>o.data_entrada>=ini&&o.data_entrada<=fim;
     const perAll=(os||[]).filter(inRange);                                            /* tudo que entrou no período (distribuição + prints de ledger) */
@@ -2735,7 +2780,7 @@ function Relatorios(){
       <div><label style=${{margin:'0 0 4px'}}>Até</label><input type="date" value=${fim} onInput=${e=>setFim(e.target.value)}/></div>
       <div style=${{alignSelf:'flex-end'}}><button class="btn pri" onClick=${load}>Aplicar</button></div>
     </div>
-    ${!data? html`<div class="hint">Calculando…</div>`: html`<${Fragment}>
+    ${erro? html`<${FalhaCarga} onRetry=${load}/>`: !data? html`<div class="hint">Calculando…</div>`: html`<${Fragment}>
       <div class="grid">
         <div class="glass kpi" style=${{cursor:'default'}}><div class="n">${data.qtd}</div><div class="l">Serviços no período</div></div>
         <div class="glass kpi ok" style=${{cursor:'default'}}><div class="n" style=${{fontSize:'1.5rem'}}>${BRL(data.receita)}</div><div class="l">Valor no período</div></div>
@@ -2770,15 +2815,20 @@ function Fiscal(){
   const {settings}=useApp();
   const f=(settings&&settings.fiscal)||{};
   const portal=f.portal||'https://www.nfse.gov.br';
-  const [rows,setRows]=useState(null),[emit,setEmit]=useState(null);
+  const [rows,setRows]=useState(null),[erro,setErro]=useState(false),[emit,setEmit]=useState(null);
   const load=useCallback(async()=>{
-    const data=qd(await db.from('ordens').select('id,numero,valor,status,descricao,cliente_id,nfse_emitida,nfse_numero,nfse_emitida_em').in('status',['finalizado','entregue']).order('numero',{ascending:false}), 'as ordens para emissão');
-    const ids=[...new Set((data||[]).map(o=>o.cliente_id).filter(Boolean))];
+    setErro(false);
+    const data=await todasAsLinhas(()=>db.from('ordens').select('id,numero,valor,status,descricao,cliente_id,nfse_emitida,nfse_numero,nfse_emitida_em').in('status',['finalizado','entregue']).order('numero',{ascending:false}).order('id',{ascending:true}), 'as ordens para emissão');
+    if(!data){ setErro(true); return; }
+    const ids=[...new Set(data.map(o=>o.cliente_id).filter(Boolean))];
     let cmap={};
-    if(ids.length){ const cs=qd(await db.from('clientes').select('id,nome,cpf').in('id',ids), 'os dados das clientes'); (cs||[]).forEach(c=>{cmap[c.id]=c;}); }
-    setRows((data||[]).map(o=>({...o, cliente:cmap[o.cliente_id]||null})));
+    if(ids.length){ const cs=qd(await lerPorIds(ids, l=>db.from('clientes').select('id,nome,cpf').in('id',l).order('id',{ascending:true})), 'os dados das clientes');
+      if(!cs){ setErro(true); return; } /* sem isto a nota sairia como "Consumidor" */
+      cs.forEach(c=>{cmap[c.id]=c;}); }
+    setRows(data.map(o=>({...o, cliente:cmap[o.cliente_id]||null})));
   },[]);
   useEffect(()=>{load();},[]);
+  if(erro) return html`<${Shell} title="Fiscal (NFS-e)"><${FalhaCarga} onRetry=${load}/></${Shell}>`;
   if(rows===null) return html`<${Shell} title="Fiscal (NFS-e)"><div class="hint">Carregando…</div></${Shell}>`;
   const pend=rows.filter(o=>!o.nfse_emitida), done=rows.filter(o=>o.nfse_emitida);
   const totalPend=pend.reduce((a,o)=>a+Number(o.valor||0),0);
@@ -2945,13 +2995,15 @@ function Config(){
 /* ========== RECUPERAÇÃO DE RECEITA ========== */
 function Recuperacao(){
   const {tenant}=useApp();
-  const [d,setD]=useState(null);
+  const [d,setD]=useState(null),[erro,setErro]=useState(false),[vez,setVez]=useState(0);
   useEffect(()=>{ (async()=>{
+    setErro(false);
     const [rCli,rOs]=await Promise.all([
-      db.from('clientes').select('id,nome,whatsapp'),
-      db.from('ordens').select('cliente_id,valor,status,data_entrada'),
+      lerTudo(()=>db.from('clientes').select('id,nome,whatsapp').order('nome',{ascending:true}).order('id',{ascending:true})),
+      lerTudo(()=>db.from('ordens').select('id,cliente_id,valor,status,data_entrada').order('numero',{ascending:true}).order('id',{ascending:true})),
     ]);
     const cli=qd(rCli,'as clientes')||[], os=qd(rOs,'as ordens')||[];
+    if(rCli.error||rOs.error){ setErro(true); return; }
     /* Serviços de verdade (status≠orcamento e ≠cancelado) — mesma régua da Alavancagem: um monte
        de orçamento não fechado não pode virar "gasto" nem "última visita" de recuperação. */
     const by={}; (os||[]).forEach(o=>{ if(!o.cliente_id||o.status==='orcamento'||o.status==='cancelado')return; const b=by[o.cliente_id]||(by[o.cliente_id]={last:null,total:0,n:0}); b.n++; b.total+=Number(o.valor||0); if(!b.last||o.data_entrada>b.last)b.last=o.data_entrada; });
@@ -2959,8 +3011,9 @@ function Recuperacao(){
     const inativos=(cli||[]).map(c=>{ const b=by[c.id]; return {...c, dias:b&&b.last?daysBetween(b.last,hoje):null, total:b?b.total:0, n:b?b.n:0}; })
       .filter(c=>c.n>0 && c.dias!=null && c.dias>=60).sort((a,b)=>b.dias-a.dias);
     setD({inativos, orcamentos:(os||[]).filter(o=>o.status==='orcamento'), cancel:(os||[]).filter(o=>o.status==='cancelado')});
-  })(); },[]);
+  })(); },[vez]);
   const msg=c=>encodeURIComponent('Olá '+((c.nome||'').split(' ')[0])+'! Sentimos sua falta no ateliê. Faz um tempinho que você não aparece — tem alguma peça esperando um ajuste? Estou à disposição. — '+(tenant?.nome||''));
+  if(erro) return html`<${Shell} title="Recuperação de receita"><${FalhaCarga} onRetry=${()=>setVez(v=>v+1)}/></${Shell}>`;
   return html`<${Shell} title="Recuperação de receita">
     <div class="hint">Reative clientes parados e resgate orçamentos que não fecharam — receita que já estava ao seu alcance.</div>
     ${!d? html`<div class="hint">Carregando…</div>`: html`<${Fragment}>
@@ -2992,15 +3045,17 @@ function Recuperacao(){
 function Alavancagem(){
   const {tenant,tenantId}=useApp();
   const [servicos]=useRows('servicos',{order:'nome',asc:true});
-  const [d,setD]=useState(null);
+  const [d,setD]=useState(null),[erro,setErro]=useState(false),[vez,setVez]=useState(0);
   const [seg,setSeg]=useState('todos'),[servId,setServId]=useState(''),[desc,setDesc]=useState(15);
   useEffect(()=>{ (async()=>{
+    setErro(false);
     const [rCli,rOs,rOf]=await Promise.all([
-      db.from('clientes').select('*'),                                   /* '*' p/ não quebrar se optin_whatsapp ainda não existir no banco */
-      db.from('ordens').select('cliente_id,valor,status,data_entrada'),
-      db.from('ofertas').select('cliente_id,enviado_em'),               /* pode não existir ainda → tratado sem qd/toast */
+      lerTudo(()=>db.from('clientes').select('*').order('nome',{ascending:true}).order('id',{ascending:true})),                                   /* '*' p/ não quebrar se optin_whatsapp ainda não existir no banco */
+      lerTudo(()=>db.from('ordens').select('id,cliente_id,valor,status,data_entrada').order('numero',{ascending:true}).order('id',{ascending:true})),
+      lerTudo(()=>db.from('ofertas').select('id,cliente_id,enviado_em').order('id',{ascending:true})),               /* pode não existir ainda → tratado sem qd/toast */
     ]);
     const cli=qd(rCli,'as clientes')||[], os=qd(rOs,'as ordens')||[];
+    if(rCli.error||rOs.error){ setErro(true); return; }
     const by={}; (os||[]).forEach(o=>{ if(!o.cliente_id)return; const b=by[o.cliente_id]||(by[o.cliente_id]={serv:0,orc:0,last:null,total:0});
       if(o.status==='orcamento'){ b.orc++; }
       else if(o.status!=='cancelado'){ b.serv++; b.total+=Number(o.valor||0); if(!b.last||o.data_entrada>b.last)b.last=o.data_entrada; }
@@ -3012,7 +3067,7 @@ function Alavancagem(){
     setD({ clientes:enr, ofertas:of,
       semZap:enr.filter(c=>!c.whatsapp).length,
       optout:enr.filter(c=>c.optin_whatsapp===false).length });
-  })(); },[]);
+  })(); },[vez]);
   const serv=(servicos||[]).find(s=>s.id===servId);
   const preco=serv?Number(serv.preco_base):0, precoDesc=preco*(1-Number(desc||0)/100);
   const alvo=useMemo(()=>{ if(!d) return [];
@@ -3038,6 +3093,7 @@ function Alavancagem(){
     }catch(e){ console.warn('[ofertas] falha ao registrar:', e); }
   }
   const sample=alvo[0]||{nome:'Maria'};
+  if(erro) return html`<${Shell} title="Alavancagem"><${FalhaCarga} onRetry=${()=>setVez(v=>v+1)}/></${Shell}>`;
   return html`<${Shell} title="Alavancagem">
     <div class="hint">Gere mais receita da base atual: escolha um público, um serviço e um desconto, e dispare a oferta por WhatsApp.</div>
     <div class="glass panel">
@@ -3098,9 +3154,6 @@ const textoPara = (msg,c) => String(msg||'').replace(/\{nome\}/gi, primeiroNome(
 const waCom = (c,msg,ddd) => { const t=telBR(c&&c.whatsapp,ddd); return t? 'https://wa.me/55'+t+'?text='+encodeURIComponent(textoPara(msg,c)) : null; };
 const listaNomes = ns => ns.length<2 ? (ns[0]||'') : ns.slice(0,-1).join(', ')+' e '+ns[ns.length-1];
 const podeReceber = (c,ddd) => !!telBR(c.whatsapp,ddd) && c.optin_whatsapp!==false;
-/* PostgREST entrega no máximo 1000 linhas por pedido: busca em páginas até acabar. */
-async function todasAsLinhas(montar, contexto){ const out=[]; for(let i=0;;i+=1000){
-  const r=await montar().range(i,i+999); const rows=qd(r,contexto); if(!rows) return null; out.push(...rows); if(rows.length<1000) return out; } }
 function decQP(s){ const b=[]; for(let i=0;i<s.length;i++){ if(s[i]==='='&&/^[0-9A-Fa-f]{2}$/.test(s.substr(i+1,2))){ b.push(parseInt(s.substr(i+1,2),16)); i+=2; } else b.push(s.charCodeAt(i)&255); }
   try{ return new TextDecoder('utf-8').decode(new Uint8Array(b)); }catch(_){ return s; } }
 const desescVcf = s => String(s||'').replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1');
@@ -3170,7 +3223,7 @@ const MODELOS_COM = {
 function Comunicados({id}){
   const {tenant,tenantId,settings,role}=useApp();
   const ddd=onlyDigits(settings?.whatsapp||settings?.telefone).slice(0,2);
-  const [clientes,setClientes]=useState(null),[visita,setVisita]=useState({});
+  const [clientes,setClientes]=useState(null),[visita,setVisita]=useState({}),[erro,setErro]=useState(false);
   const carregarClientes=useCallback(async()=>{
     if(!tenantId){ setClientes([]); return; }
     const umAno=addDays(todayISO(),-365);
@@ -3178,27 +3231,31 @@ function Comunicados({id}){
       todasAsLinhas(()=>db.from('clientes').select(CLI_COLS).eq('tenant_id',tenantId).order('nome',{ascending:true}).order('id',{ascending:true}),'as clientes'),
       /* só o último ano: é o que o filtro "Atendidas no último ano" usa (menos dado trafegando) */
       todasAsLinhas(()=>db.from('ordens').select('cliente_id,data_entrada').eq('tenant_id',tenantId).neq('status','cancelado').gte('data_entrada',umAno).order('id',{ascending:true}),'as ordens')]);
-    const v={}; (os||[]).forEach(o=>{ if(o.cliente_id&&o.data_entrada&&(!v[o.cliente_id]||o.data_entrada>v[o.cliente_id])) v[o.cliente_id]=o.data_entrada; });
-    setVisita(v); setClientes(cli||[]);
+    setErro(!cli||!os); if(!cli||!os) return;
+    const v={}; os.forEach(o=>{ if(o.cliente_id&&o.data_entrada&&(!v[o.cliente_id]||o.data_entrada>v[o.cliente_id])) v[o.cliente_id]=o.data_entrada; });
+    setVisita(v); setClientes(cli);
   },[tenantId]);
   useEffect(()=>{ carregarClientes(); },[tenantId]);
   const juntarClientes=novos=>setClientes(cs=>{ const m=new Map((cs||[]).map(c=>[c.id,c])); novos.forEach(c=>m.set(c.id,c)); return [...m.values()].sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')); });
   const comum={tenant,tenantId,settings,role,ddd,clientes,visita,juntarClientes};
+  if(erro) return html`<${Shell} title="Comunicados"><${FalhaCarga} onRetry=${carregarClientes}/></${Shell}>`;
   return id ? html`<${ComunicadoFila} id=${id} ...${comum}/>` : html`<${ComunicadosLista} ...${comum}/>`;
 }
 
 function ComunicadosLista({tenant,tenantId,settings,role}){
-  const [rows,setRows]=useState(null),[novo,setNovo]=useState(false),[del,setDel]=useState(null),[mais,setMais]=useState(false);
+  const [rows,setRows]=useState(null),[erro,setErro]=useState(false),[novo,setNovo]=useState(false),[del,setDel]=useState(null),[mais,setMais]=useState(false);
   const carregar=useCallback(async()=>{
     if(!tenantId){ setRows([]); return; }
     const cs=qd(await db.from('comunicados').select('id,titulo,mensagem,criado_em').eq('tenant_id',tenantId).order('criado_em',{ascending:false}).limit(51),'os comunicados');
-    if(!cs){ setRows([]); return; }
+    setErro(!cs); if(!cs) return;
     setMais(cs.length>50); cs.splice(50);
     const ds=cs.length? await todasAsLinhas(()=>db.from('comunicado_destinos').select('comunicado_id,enviado_em').eq('tenant_id',tenantId).in('comunicado_id',cs.map(c=>c.id)).order('id',{ascending:true}),'os envios') : [];
-    const cont={}; (ds||[]).forEach(d=>{ const k=cont[d.comunicado_id]||(cont[d.comunicado_id]={n:0,env:0}); k.n++; if(d.enviado_em) k.env++; });
+    if(!ds){ setErro(true); return; }
+    const cont={}; ds.forEach(d=>{ const k=cont[d.comunicado_id]||(cont[d.comunicado_id]={n:0,env:0}); k.n++; if(d.enviado_em) k.env++; });
     setRows(cs.map(c=>({...c, ...(cont[c.id]||{n:0,env:0})})));
   },[tenantId]);
   useEffect(()=>{ carregar(); },[tenantId]);
+  if(erro) return html`<${Shell} title="Comunicados"><${FalhaCarga} onRetry=${carregar}/></${Shell}>`;
   return html`<${Shell} title="Comunicados">
     <div class="hint">Um aviso para uma ou várias clientes de uma vez: escreva a mensagem, marque quem recebe e envie pelo WhatsApp com um toque por cliente. O sistema guarda quem já recebeu, então dá para continuar outro dia.</div>
     <div class="bar"><span></span><button class="btn pri" onClick=${()=>setNovo(true)}><${Ic} d=${I.plus}/>Novo comunicado</button></div>
@@ -3316,7 +3373,7 @@ const motivoFora = (c,ddd) => !telBR(c&&c.whatsapp,ddd) ? 'está com o WhatsApp 
 
 function ComunicadoFila({id,tenant,tenantId,settings,role,ddd,clientes,visita,juntarClientes}){
   const podeCad=podeEditar(role,'clientes');
-  const [com,setCom]=useState(null),[dest,setDest]=useState(null),[aba,setAba]=useState('fila');
+  const [com,setCom]=useState(null),[dest,setDest]=useState(null),[erro,setErro]=useState(false),[aba,setAba]=useState('fila');
   const [escolher,setEscolher]=useState(false),[editar,setEditar]=useState(false),[vcfInfo,setVcfInfo]=useState(false);
   const [ocup,setOcup]=useState(()=>new Set()),[pulados,setPulados]=useState([]),[tirados,setTirados]=useState([]);
   const jaAbriu=useRef(false), travaEnvio=useRef(0);
@@ -3324,8 +3381,9 @@ function ComunicadoFila({id,tenant,tenantId,settings,role,ddd,clientes,visita,ju
     const c=qd(await db.from('comunicados').select('id,titulo,mensagem,criado_em').eq('id',id).eq('tenant_id',tenantId).maybeSingle(),'o comunicado');
     if(!c){ setCom(false); return; }
     const ds=await todasAsLinhas(()=>db.from('comunicado_destinos').select('id,cliente_id,enviado_em,criado_em').eq('tenant_id',tenantId).eq('comunicado_id',id).order('criado_em',{ascending:true}).order('id',{ascending:true}),'a lista de envio');
-    setCom(c); setDest(ds||[]);
-    if(!jaAbriu.current && (ds||[]).length===0){ jaAbriu.current=true; setEscolher(true); }
+    setErro(!ds); if(!ds) return; /* lista vazia por erro abriria a escolha e repetiria envios */
+    setCom(c); setDest(ds);
+    if(!jaAbriu.current && ds.length===0){ jaAbriu.current=true; setEscolher(true); }
   },[id,tenantId]);
   useEffect(()=>{ carregar(); },[id,tenantId]);
   const porId=useMemo(()=>{ const m={}; (clientes||[]).forEach(c=>{ m[c.id]=c; }); return m; },[clientes]);
@@ -3378,6 +3436,7 @@ function ComunicadoFila({id,tenant,tenantId,settings,role,ddd,clientes,visita,ju
     }
     toast(novos.length+' cliente'+(novos.length>1?'s':'')+' na lista.','ok'); setEscolher(false); await carregar();
   }
+  if(erro) return html`<${Shell} title="Comunicado"><${FalhaCarga} onRetry=${carregar}/></${Shell}>`;
   if(com===false) return html`<${Shell} title="Comunicado"><div class="glass panel"><${Empty} icon=${I.megafone} title="Comunicado fora da lista">Ele pode ter sido excluído. <a href="#/comunicados">Ver comunicados</a></${Empty}></div></${Shell}>`;
   if(!com||!dest||!clientes) return html`<${Shell} title="Comunicado"><div class="glass panel"><div class="hint">Carregando…</div></div></${Shell}>`;
   const total=linhas.length, feitos=enviados.length, pct=total?Math.round(feitos*100/total):0;
@@ -3730,7 +3789,7 @@ function Agenda(){
     /* Clientes ANTES de pintar os cartões (evita piscar "a definir" e trocar o nome em seguida). */
     const ids=[...new Set(os.map(o=>o.cliente_id).filter(Boolean))];
     let cmap={};
-    if(ids.length){ const cs=qd(await db.from('clientes').select('id,nome,whatsapp').eq('tenant_id',tenantId).in('id',ids),'as clientes')||[];
+    if(ids.length){ const cs=qd(await lerPorIds(ids, l=>db.from('clientes').select('id,nome,whatsapp').eq('tenant_id',tenantId).in('id',l).order('id',{ascending:true})),'as clientes')||[];
       cmap=Object.fromEntries(cs.map(c=>[c.id,c])); }
     setRows(data||[]); setCli(cmap); setOrds(os);
   },[tenantId,dias]);
